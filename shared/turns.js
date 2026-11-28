@@ -15,6 +15,8 @@ export function turnOf(cs, item) {
   if (!cs || !item || item.new || cs.report || byAgent(cs.author)) return null;
   // Still theirs: their edits are shared as they type, and nothing goes to an agent until they say Refine (Ken, 2026-11-28).
   if (item.writing) return 'writing';
+  // Done: shared with everyone, to adopt or refine like anyone's proposal (Ken, 2026-11-28); agents hear of it too.
+  if (item.handed) return null;
   if (item.readyForAdoption?.length) return null;
   return item.looked ? 'talking' : 'agent';
 }

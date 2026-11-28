@@ -135,7 +135,7 @@ export function useItemEditing({ projectId, tree, setComments, onAccepted, onAns
       let now = cs;
       for (const key of keys) now = (await api.refineChangesetItem(projectId, cs.id, key, { note, by: name })).changeset;
       if (now.id === mine.current) yours(now);
-      toast(`Sent to an agent to refine${keys.length > 1 ? ` (${keys.length} items)` : ''}`);
+      toast(`Shared with everyone${keys.length > 1 ? ` (${keys.length} items)` : ''}: they can adopt or refine it`);
       return true;
     } catch (err) {
       fail(err);
@@ -196,6 +196,12 @@ export function useItemEditing({ projectId, tree, setComments, onAccepted, onAns
         save(key);
       }, SAVE_AFTER_MS),
     );
+  };
+
+  // Your own editor, starting from a version of the item: someone's proposal you are running with, or the item as it is (Revert).
+  const startFrom = (key, after) => {
+    change(key, after);
+    setGeneration((g) => g + 1);
   };
 
   // A new item in an area (NEW-01): it joins the open changeset, the refinement it belongs to (NEW-02), and is on the map at once.
@@ -437,5 +443,5 @@ export function useItemEditing({ projectId, tree, setComments, onAccepted, onAns
     storage.set(NAME, v || null);
   };
 
-  return { changeset, others, reloadRefinements, adopt, decline, refine, drafts, generation, conflicts, busy, saving, edited, unsaved, onItsWay, name, setName, change, addItem, drop, accept, discard, saveToGithub, comment, promote, dismiss, restore, movePin, projectId, fail, toast, answer, answerPrompt, hasRead, markRead, flush };
+  return { changeset, others, reloadRefinements, adopt, decline, refine, startFrom, drafts, generation, conflicts, busy, saving, edited, unsaved, onItsWay, name, setName, change, addItem, drop, accept, discard, saveToGithub, comment, promote, dismiss, restore, movePin, projectId, fail, toast, answer, answerPrompt, hasRead, markRead, flush };
 }

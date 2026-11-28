@@ -296,56 +296,48 @@ function RefineBox({ cs, item, at, editing, onDone, keys = null }) {
 }
 
 /**
- * Your own change to an item (#13 ADOPT-20, ADOPT-21): yours while you write it, shared as you type; Refine hands it to an
- * agent with what you say; once an agent marks it ready it is yours to adopt, or to refine again. Withdraw takes it back.
+ * Your own version of an item (Ken, 2026-11-28): only you see it while you write, so a big revision never disturbs
+ * anyone's view. Revert goes back to where you started, Cancel drops it, and Done shares it with everyone, who can then
+ * adopt or refine it as they would anyone's.
  */
-function YourChange({ cs, item, editing }) {
+function YourChange({ cs, item, node, editing, sources = [], onClose = () => {} }) {
   const turn = turnOf(cs, item);
-  const [refining, setRefining] = useState(false);
-  const [open, setOpen] = useState(false);
-  const words = { writing: 'Still yours · shared as you type', agent: 'With an agent · waiting', talking: 'An agent answered · not ready yet' }[turn] ?? 'Ready to adopt';
-  const why = {
-    writing: 'Say Refine when you have finished your thought, and an agent takes it from there.',
-    agent: 'An agent reads it, turns questions in it into conversation, and brings it back ready to adopt.',
-    talking: 'Its questions are in the threads; it comes back once an agent marks it ready. Edit and Refine again to steer it.',
-  }[turn] ?? `An agent marked ${item.readyForAdoption?.join(', ') || 'it'} ready.`;
+  const [reverting, setReverting] = useState(false);
+  const writing = turn === 'writing';
+  const words = writing ? 'Your version · only you see it until Done' : turn === 'agent' ? 'With an agent · waiting' : turn === 'talking' ? 'An agent answered · not ready yet' : 'Shared · others can adopt or refine it';
+  const back = [{ label: 'The item as it is', after: editableOf(node) }, ...sources.map((p) => ({ label: `${p.cs.author}'s version`, after: p.item.after }))];
   return (
-    <section className={`refinement your-change turn-${turn ?? 'ready'}`} aria-label="Your change">
+    <section className={`your-change turn-${turn ?? 'shared'}`} aria-label="Your version">
       <p className="turn-note" role="status">
-        <Icon name={turn ? 'comment' : 'check'} size={16} /> <strong>{words}</strong>
-        <span className="empty-note"> {why}</span>
+        <Icon name={writing ? 'edit' : 'check'} size={16} /> <strong>{words}</strong>
       </p>
-      {refining ? (
-        <RefineBox cs={cs} item={item} at={TITLE_CHANGE} editing={editing} keys={[item.key]} onDone={() => setRefining(false)} />
-      ) : (
-        <div className="edit-actions">
-          <button type="button" className="icon-btn" aria-haspopup="menu" aria-expanded={open} aria-label="More" title="More" onClick={() => setOpen((o) => !o)}>
-            …
-          </button>
-          {open && (
-            <span role="menu" className="turn-menu">
-              <button type="button" role="menuitem" onClick={async () => (await editing.decline(cs, item.key, 'Withdrawn by its author')) && setOpen(false)} disabled={editing.busy}>
-                Withdraw
+      <div className="edit-actions">
+        {reverting ? (
+          <span role="menu" className="turn-menu">
+            {back.map((b) => (
+              <button key={b.label} type="button" role="menuitem" onClick={() => (editing.startFrom(item.key, b.after), setReverting(false))} disabled={editing.busy}>
+                Revert to {b.label.charAt(0).toLowerCase() + b.label.slice(1)}
               </button>
-              {turn && (
-                <button type="button" role="menuitem" onClick={async () => (await editing.adopt(cs, item.key)) && setOpen(false)} disabled={editing.busy} title="Adopt it without waiting for an agent: the item takes it, and waits for a save to reach GitHub">
-                  Adopt as is
-                </button>
-              )}
-            </span>
-          )}
-          {turn !== 'agent' && (
-            <button type="button" className={turn === 'writing' ? 'primary' : ''} onClick={() => setRefining(true)} disabled={editing.busy} title="You have finished your thought: an agent refines it">
-              Refine…
-            </button>
-          )}
-          {!turn && (
-            <button type="button" className="primary" onClick={() => editing.adopt(cs, item.key)} disabled={editing.busy} title="Adopt it: the item takes it, and waits for a save to reach GitHub">
-              <Icon name="check" size={16} /> Adopt
-            </button>
-          )}
-        </div>
-      )}
+            ))}
+          </span>
+        ) : (
+          <button type="button" className="small" onClick={() => setReverting(true)} disabled={editing.busy} title="Start again from the item as it is, or from a proposal">
+            Revert…
+          </button>
+        )}
+        <button type="button" className="small" onClick={async () => (await editing.decline(cs, item.key, 'Withdrawn by its author')) && onClose()} disabled={editing.busy} title="Drop your version: nobody ever sees it">
+          {writing ? 'Cancel' : 'Withdraw'}
+        </button>
+        {writing ? (
+          <button type="button" className="small primary" onClick={async () => (await editing.refine(cs, [item.key])) && onClose()} disabled={editing.busy} title="Share your version with everyone: they can adopt or refine it">
+            <Icon name="check" size={14} /> Done
+          </button>
+        ) : (
+          <button type="button" className="small primary" onClick={() => editing.adopt(cs, item.key)} disabled={editing.busy} title="Adopt it: the item takes it, and waits for a save to reach GitHub">
+            <Icon name="check" size={14} /> Adopt
+          </button>
+        )}
+      </div>
     </section>
   );
 }
@@ -355,7 +347,7 @@ function YourChange({ cs, item, editing }) {
  * the part itself as one text with its edits marked in it (an added one marked whole, a removed one struck), its
  * conversation, and its own Adopt and Refine (ADOPT-05), so each is decided on its own.
  */
-function ChangeHere({ at, label, summary = null, change, before, after, conflict = false, ready = false, cs, item, threads, editing, talkable = true, offered = true, current = false, tick = null, decide, title = false, rich = false }) {
+function ChangeHere({ at, label, summary = null, change, before, after, conflict = false, ready = false, cs, item, threads, editing, talkable = true, offered = true, current = false, tick = null, decide, onRefine = null, title = false, rich = false }) {
   const talk = useTalk({ cs, item, on: at, label, text: after, before: change === 'changed' ? before : '', threads, editing });
   const [refining, setRefining] = useState(false);
   const [picked, setPicked] = useState(null); // words selected in a section as it reads: { start, end } in its text
@@ -410,13 +402,15 @@ function ChangeHere({ at, label, summary = null, change, before, after, conflict
         (refining ? (
           <RefineBox cs={cs} item={item} at={at} editing={editing} onDone={() => setRefining(false)} />
         ) : (
-          <div className="edit-actions change-actions">
-            <button type="button" onClick={() => setRefining(true)} disabled={editing.busy} title={`Say what should change instead, or that it duplicates another: ${cs.author} revises it`}>
+          // The chip beside the change (Ken, 2026-11-28): Refine takes it into your own editor, Adopt takes it into the item.
+          <div className="edit-actions change-actions change-chip">
+            <button type="button" className="small" onClick={() => (onRefine ? onRefine() : setRefining(true))} disabled={editing.busy} title={onRefine ? `Take ${cs.author}'s version into your own editor and run with it` : `Say what should change instead: ${cs.author} revises it`}>
               Refine…
             </button>
-            <button type="button" className="primary" onClick={() => decide('adopt')} disabled={editing.busy} title={`Adopt just this: the item takes it, the rest stays to decide, and it waits for a save to reach GitHub`}>
-              <Icon name="check" size={16} /> Adopt
+            <button type="button" className="small primary" onClick={() => decide('adopt')} disabled={editing.busy} title="Adopt this change: the item takes it, and waits for a save to reach GitHub">
+              <Icon name="check" size={14} /> Adopt
             </button>
+            <span className="chip-from">From {cs.author}</span>
           </div>
         ))}
     </div>
@@ -579,7 +573,7 @@ const sectionLabel = (name) => (name === 'Head' ? 'Part of · Kind · Place' : n
  * start ticked. Open questions show as badges, and never hold it back (ADOPT-08). While the text is open in the editor
  * (`listed`), the changes are listed in the bar instead; another refinement on the item waits as its bar alone.
  */
-function Refinement({ cs, item, node, editing, comments, inline, listed = false, onShow = null, onEdit = null }) {
+function Refinement({ cs, item, node, editing, comments, inline, listed = false, onShow = null, onEdit = null, onRefine = null, also = [] }) {
   // What it changed from the item as it found it (ADOPT-17), in its place in the item.
   const review = useMemo(() => reviewOf(editableOf(node), item.after, item.base ?? null), [node, item.after, item.base]);
   const { diff } = review;
@@ -638,9 +632,8 @@ function Refinement({ cs, item, node, editing, comments, inline, listed = false,
   const done = () => setTicks(new Set());
   const left = order.length;
   const here = (k, more) => {
-    const common = { at: k, cs, item, threads, editing, offered: !turn, current: k === at, decide: decide(k), ready: ready.has(k) };
-    const t = turn ? null : <Tick on={ticks.has(k)} label={`Tick ${more.label}`} onChange={(on) => tick(k, on)} disabled={editing.busy} />;
-    return <ChangeHere key={k} {...common} tick={t} {...more} />;
+    const common = { at: k, cs, item, threads, editing, offered: !turn, current: k === at, decide: decide(k), ready: ready.has(k), onRefine };
+    return <ChangeHere key={k} {...common} {...more} />;
   };
   const titleChange = diff.title && here(TITLE_CHANGE, { label: 'Title', summary: 'changed', change: 'changed', ...diff.title, title: true });
   const sectionChange = (p) => {
@@ -654,79 +647,26 @@ function Refinement({ cs, item, node, editing, comments, inline, listed = false,
   const changeAt = (k) => (k === TITLE_CHANGE ? titleChange : diff.behaviours.some((b) => b.key === k) ? behaviourChange(k) : sectionChange(review.parts.find((p) => p.key === k)));
   return (
     <div className="refinement-review" ref={wrap}>
-      <section className="refinement" aria-label={`Refinement by ${cs.author}`}>
-        <div className="refinement-head">
-          <Icon name="edit" size={16} />
-          <span title="The spec is unchanged until a change is adopted">
-            Refinement by <strong>{cs.author}</strong> · {when(cs.updatedAt)}
-          </span>
-        </div>
-        <div className="refinement-nav">
-          <span className="refinement-count" role="status">
-            {nothing ? 'It proposes the item as it already is.' : `${left} change${left === 1 ? '' : 's'} to review`}
-          </span>
-          {left > 0 && (inline || !onShow) && (
-            <span className="refinement-steps">
-              <button type="button" className="link-btn" onClick={() => move(-1)} aria-label="Previous change" title="Previous change">
-                ‹ Previous
-              </button>
-              <button type="button" className="link-btn" onClick={() => move(1)} aria-label="Next change" title="Next change">
-                Next ›
-              </button>
+      {/* No box of its own (Ken, 2026-11-28): the document is the proposal, each change in its place with its own chip. */}
+      {(turn || nothing || also.length > 0) && (
+        <div className="review-line">
+          {turn ? <WithAnAgent turn={turn} cs={cs} item={item} editing={editing} /> : nothing ? <span className="empty-note">{cs.author} proposes it as it already is.</span> : null}
+          {also.length > 0 && (
+            <span className="empty-note">
+              Also proposed by{' '}
+              {also.map((o, n) => (
+                <Fragment key={o.cs.id}>
+                  {n > 0 && ', '}
+                  <button type="button" className="link-btn" onClick={() => o.onShow()}>
+                    {o.cs.author}
+                  </button>
+                </Fragment>
+              ))}
             </span>
           )}
-          {!inline && onShow && (
-            <button type="button" className="link-btn" onClick={onShow}>
-              Review in the text
-            </button>
-          )}
-          {inline && onEdit && (
-            <button type="button" className="link-btn" onClick={onEdit} title="Edit the item's text yourself: the changes are then listed here">
-              Edit text
-            </button>
-          )}
         </div>
-        {ready.size > 0 && <p className="refinement-ready">Ready for adoption: {[...ready].join(', ')}</p>}
-        {turn ? (
-          <WithAnAgent turn={turn} cs={cs} item={item} editing={editing} />
-        ) : (
-          <div className="refinement-bulk">
-            {!nothing && (
-              <label className="refinement-all">
-                <input
-                  type="checkbox"
-                  checked={all}
-                  ref={(el) => el && (el.indeterminate = ticked.length > 0 && !all)}
-                  onChange={(e) => setTicks(new Set(e.target.checked ? keys : []))}
-                  disabled={editing.busy}
-                />
-                Select all
-              </label>
-            )}
-            <span className="edit-actions">
-              <button
-                type="button"
-                className="small"
-                onClick={async () => (await editing.adopt(cs, key, picks)) && done()}
-                disabled={editing.busy || (!nothing && !ticked.length)}
-                title="Adopt the ticked changes at once: the item takes them, and waits for a save to reach GitHub"
-              >
-                <Icon name="check" size={14} /> Adopt{count}
-              </button>
-            </span>
-          </div>
-        )}
-        {listed && left > 0 && (
-          <ul className="changes">
-            {order.map((k) => (
-              <li key={k} className="change">
-                {changeAt(k)}
-              </li>
-            ))}
-          </ul>
-        )}
-      </section>
-      {inline && (
+      )}
+      {(
         <div className="doc review-doc">
           {titleChange || <h2 className="node-title">{node.title}</h2>}
           {review.parts.map((p) => {
@@ -793,36 +733,30 @@ function WithAnAgent({ turn, cs, item, editing }) {
  */
 function NewItemReview({ cs, node, editing }) {
   const [refining, setRefining] = useState(false);
-  const ids = useMemo(() => compareItems({ title: '', markdown: '' }, editableOf(node)).behaviours.map((b) => b.id).filter(Boolean), [node]);
   // The spec takes a new item's parent first, when that is new too.
   const waitsOn = node.parent?.refinement ? node.parent : null;
-  const inside = node.children.filter((c) => c.refinement).length;
   const key = itemKeyOf(node);
+  const yours = cs.id === editing.changeset?.id;
   return (
-    <section className="refinement" aria-label={`New item in a refinement by ${cs.author}`}>
-      <div className="refinement-head">
-        <Icon name="plus" size={16} />
-        <span>
-          New in a refinement by <strong>{cs.author}</strong> · {when(cs.updatedAt)}
-        </span>
-      </div>
-      <p className="refinement-note">
-        It isn’t in the spec until it is adopted. Adopt takes the whole {KIND_LABEL[node.kind]?.toLowerCase() ?? 'item'}: its title{ids.length ? ` and ${ids.join(', ')}` : ''}.
-      </p>
-      {waitsOn && <p className="empty-note">It is inside “{waitsOn.title}”, which is new too: adopt that first.</p>}
+    <div className="review-line new-item-chip" aria-label={`New, from ${cs.author}`}>
+      {waitsOn && <span className="empty-note">It is inside “{waitsOn.title}”, which is new too: adopt that first.</span>}
       {refining ? (
         <RefineBox cs={cs} item={{ key }} at={TITLE_CHANGE} editing={editing} onDone={() => setRefining(false)} />
       ) : (
-        <div className="edit-actions">
-          <button type="button" onClick={() => setRefining(true)} disabled={editing.busy} title={`Say what should change instead, or that it duplicates another: ${cs.author} revises it, or withdraws it`}>
-            Refine…
+        <div className="edit-actions change-actions change-chip">
+          <span className="pill pill-new">New</span>
+          {!yours && (
+            <button type="button" className="small" onClick={() => setRefining(true)} disabled={editing.busy} title={`Say what should change: ${cs.author} revises it`}>
+              Refine…
+            </button>
+          )}
+          <button type="button" className="small primary" onClick={() => editing.adopt(cs, key)} disabled={editing.busy || Boolean(waitsOn)} title="Adopt it: it joins the spec, and waits for a save to reach GitHub">
+            <Icon name="check" size={14} /> Adopt
           </button>
-          <button type="button" className="primary" onClick={() => editing.adopt(cs, key)} disabled={editing.busy || Boolean(waitsOn)} title="Adopt it: it joins the spec, and waits for a save to reach GitHub">
-            <Icon name="check" size={16} /> Adopt
-          </button>
+          <span className="chip-from">From {yours ? 'you' : cs.author}</span>
         </div>
       )}
-    </section>
+    </div>
   );
 }
 
@@ -1271,7 +1205,14 @@ export function Details({ node, atBehaviour = null, tree, lens, comments = [], e
   // One refinement at a time is read in the text, its changes in their places (#13 ADOPT-18), until the person edits the text.
   const [active, setActive] = useState(null);
   const [editingText, setEditingText] = useState(null);
-  const inReview = editingText === node.id ? null : (proposals.find((p) => p.cs.id === active) ?? proposals[0])?.cs ?? null;
+  // While you write your own version, the editor is yours; otherwise a proposal is read in the document itself.
+  const inReview = editingText === node.id || (yourEdit && turnOf(editing.changeset, yourEdit) === 'writing') ? null : (proposals.find((p) => p.cs.id === active) ?? proposals[0])?.cs ?? null;
+  // Refine (Ken, 2026-11-28): run with someone's version in your own editor; they hear that you are.
+  const refineFrom = (cs, item) => {
+    editing.startFrom(key, item.after);
+    setEditingText(node.id);
+    editing.comment(key, { on: 'behaviour', behaviour: TITLE_CHANGE, refinement: cs.id }, `${editing.name || 'Someone'} is refining this in their own version.`);
+  };
   const madeIn = theirs ? editing.others.find((cs) => cs.id === node.refinement && cs.items.some((it) => it.key === key && it.new)) : node.refinement && editing.changeset?.id === node.refinement ? editing.changeset : null;
   // The item's open questions as the map has them, each answered directly under itself in the text (#68 ANSWER-01).
   const questions = useMemo(() => (editable ? questionsIn(key, editableOf(node).markdown) : []), [editable, key, node.body]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -1384,21 +1325,23 @@ export function Details({ node, atBehaviour = null, tree, lens, comments = [], e
 
       {review && <NextReview node={node} review={review} onNext={onNextReview} />}
       {madeIn && <NewItemReview key={madeIn.id} cs={madeIn} node={node} editing={editing} />}
-      {proposals.map(({ cs, item }) => (
-        <Refinement
-          key={cs.id}
-          cs={cs}
-          item={item}
-          node={node}
-          editing={editing}
-          comments={comments.filter((c) => c.itemKey === key)}
-          inline={cs === inReview}
-          listed={editingText === node.id}
-          onShow={() => (setActive(cs.id), setEditingText(null))}
-          onEdit={editable ? () => setEditingText(node.id) : null}
-        />
-      ))}
-      {yourEdit && <YourChange cs={editing.changeset} item={yourEdit} editing={editing} />}
+      {inReview &&
+        proposals
+          .filter(({ cs }) => cs === inReview)
+          .map(({ cs, item }) => (
+            <Refinement
+              key={cs.id}
+              cs={cs}
+              item={item}
+              node={node}
+              editing={editing}
+              comments={comments.filter((c) => c.itemKey === key)}
+              inline
+              onRefine={editable ? () => refineFrom(cs, item) : null}
+              also={proposals.filter((p) => p.cs !== cs).map((p) => ({ cs: p.cs, onShow: () => (setActive(p.cs.id), setEditingText(null)) }))}
+            />
+          ))}
+      {yourEdit && <YourChange cs={editing.changeset} item={yourEdit} node={node} editing={editing} sources={proposals} onClose={() => setEditingText(null)} />}
       {!inReview && <div className="doc" ref={docRef} onFocusCapture={onDocFocus}>
         {editable ? (
           <Suspense fallback={readOnly}>
