@@ -1052,7 +1052,7 @@ test('ADOPT-20 a person\'s own edit goes to an agent when they say Refine, with 
   assert.equal(up.addressed_to_you.edits[0].refinement, cs.id);
   assert.match(up.first_step, /^Answer Ken's change to #11 Claims in their refinement/);
   const [open] = (await a.use('context', { issue: 'issue-11' })).open_refinements;
-  assert.deepEqual([open.refinement, open.by, open.changes[0], open.waiting_on, open.proposed_markdown], [cs.id, 'Ken', 'changed CL-01', 'an agent to look at it', thinking], 'a person\'s refinement can be found from the item, and read whole');
+  assert.deepEqual([open.refinement, open.by, open.changes[0], open.waiting_on, open.proposed_markdown], [cs.id, 'Ken', 'changed CL-01', undefined, thinking], 'a person\'s refinement can be found from the item, and read whole: once shared it waits on nobody, to adopt or refine like anyone\'s');
 
   // The question becomes conversation, on that behaviour in Ken's refinement; his reply comes back with no @.
   const { annotation } = await a.use('comment', { item: 'issue-11', behaviour: 'CL-01', refinement: cs.id, text: 'A number is taken by the first write, so no two clients get one; a hash buys nothing on one database. Keep the next number?' });

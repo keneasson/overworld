@@ -140,7 +140,7 @@ test('EDIT-23 scrolling or pinching inside the panel never reaches the map', () 
   assert.deepEqual(reached, ['wheel']);
 });
 
-test('ADOPT-05 ADOPT-17 ADOPT-18 a refinement is read in the item itself: each change in its place, the whole section with its edits marked, each with its own Adopt and Refine, and a bar to step through them', async () => {
+test('ADOPT-05 ADOPT-17 ADOPT-18 a refinement is read in the item itself: each change in its place, the whole section with its edits marked, each with its own Refine, Adopt and who it is from', async () => {
   const { Details } = await import('../src/components/Panel.jsx');
   const { wordDiff } = await import('@shared/word-diff.js');
   assert.deepEqual(wordDiff('then it shows as Fog, because', 'then it shows as #22 STRAY-01 says, because'), [
@@ -168,12 +168,9 @@ test('ADOPT-05 ADOPT-17 ADOPT-18 a refinement is read in the item itself: each c
   const { prelude } = await prerender(h(Details, { node: t.byId.get('p'), tree: t, lens: LENSES[0], editing: editing({ others: [cs] }), onPick: noop, onFly: noop, onAdd: noop, onPatch: noop, onDelete: noop, onClose: noop, onCopyLink: noop }));
   let html = '';
   for await (const chunk of prelude) html += Buffer.from(chunk).toString();
-  const bar = /<section class="refinement"[\s\S]*?<\/section>/.exec(html)[0];
-  assert.match(bar, /2<!-- --> change<!-- -->s<!-- --> to review|2 changes to review/, 'how many are left');
-  assert.match(bar, /aria-label="Next change"/);
-  assert.match(bar, /aria-label="Previous change"/);
-  assert.match(bar, /Select all/, 'deciding several at once is still there, in the bar');
-  assert.doesNotMatch(bar, /Other changes|data-change=/, 'no box of changes at the top');
+  // No box of its own (Ken, 2026-11-28): the document is the proposal, and each change carries its chip.
+  assert.doesNotMatch(html, /<section class="refinement"/, 'no refinement box above the text');
+  assert.equal((html.match(/class="chip-from">From <!-- -->Builder \(a1b2c\)/g) ?? []).length, 2, 'each change says whose it is');
   const doc = /<div class="doc review-doc">([\s\S]*)/.exec(html)[1];
   assert.doesNotMatch(html, /class="issue-doc-title"/, 'read, not edited, while it is reviewed');
   const atWhy = doc.indexOf('data-change="section:Why"'), behaviour = doc.indexOf('data-change="PR-01"'), heading = doc.indexOf('>Behaviours</h2>');
@@ -187,7 +184,7 @@ test('ADOPT-05 ADOPT-17 ADOPT-18 a refinement is read in the item itself: each c
   assert.doesNotMatch(doc, /diff-fold/);
   assert.match(doc, /then it shows as <del class="diff-del">Fog,<\/del><ins class="diff-ins">#22 STRAY-01 says,<\/ins> because/, 'a behaviour as one text, its edits in place');
   assert.doesNotMatch(doc, /class="change-before"/, 'never the old block above the new');
-  assert.equal(doc.match(/class="edit-actions change-actions"/g).length, 2, 'each change has its own Adopt and Refine');
+  assert.equal(doc.match(/class="edit-actions change-actions change-chip"/g).length, 2, 'each change has its own Adopt and Refine');
   // A proposal is adopted or refined, never declined: what is wrong with it goes back to its author (Ken, 2026-11-28).
   assert.equal(doc.match(/Refine…/g).length, 2);
   assert.doesNotMatch(html, /Decline/);
@@ -208,26 +205,26 @@ test('ADOPT-21 a person\'s own change shows as with an agent, not as a decision,
     const { prelude } = await prerender(h(Details, { node: t.byId.get('p'), tree: t, lens: LENSES[0], editing: editing({ others: [cs] }), onPick: noop, onFly: noop, onAdd: noop, onPatch: noop, onDelete: noop, onClose: noop, onCopyLink: noop }));
     let html = '';
     for await (const chunk of prelude) html += Buffer.from(chunk).toString();
-    return /<section class="refinement"[\s\S]*?<\/section>/.exec(html)[0];
+    return /<div class="refinement-review"[\s\S]*$/.exec(html)[0];
   };
   const waiting = await show({});
   assert.match(waiting, /Sent to an agent · waiting/);
   assert.doesNotMatch(waiting, /class="primary"|Decline<!-- -->/, 'no Adopt or Decline offered');
-  assert.match(waiting, /aria-label="More"/, 'a small menu, with Adopt as is and Withdraw in it');
+  assert.match(waiting, /aria-label="More"/, 'a small menu, with Adopt as is in it');
   assert.match(await show({ looked: { by: 'Builder (a1b2c)', at: new Date().toISOString() } }), /An agent answered · not ready yet/);
   const ready = await show({ looked: { by: 'Builder (a1b2c)', at: new Date().toISOString() }, readyForAdoption: ['ID-01'] });
-  assert.match(ready, / Adopt<!-- --> 1</, 'Adopt is offered once an agent marks it ready');
+  assert.match(ready, /<\/svg> Adopt<\/button>/, 'Adopt is offered once an agent marks it ready');
   assert.doesNotMatch(ready, /Sent to an agent/);
   // Your own change, still in the editor as your open refinement, says the same while you keep editing it.
   const { prelude } = await prerender(h(Details, { node: t.byId.get('p'), tree: t, lens: LENSES[0], editing: editing({ changeset: { id: 'k1', author: 'Ken', status: 'open', items: [{ key: key(20), base, after }] }, drafts: new Map([[key(20), after]]) }), onPick: () => {}, onFly: () => {}, onAdd: () => {}, onPatch: () => {}, onDelete: () => {}, onClose: () => {}, onCopyLink: () => {} }));
   let html = '';
   for await (const chunk of prelude) html += Buffer.from(chunk).toString();
-  assert.match(html, /With an agent · waiting/);
+  assert.match(html, /With an agent · waiting/, 'an older change, from before Done, still says so');
   // While you are still writing it, it is yours: Refine hands it over.
   const { prelude: p2 } = await prerender(h(Details, { node: t.byId.get('p'), tree: t, lens: LENSES[0], editing: editing({ changeset: { id: 'k1', author: 'Ken', status: 'open', items: [{ key: key(20), base, after, writing: true }] }, drafts: new Map([[key(20), after]]) }), onPick: () => {}, onFly: () => {}, onAdd: () => {}, onPatch: () => {}, onDelete: () => {}, onClose: () => {}, onCopyLink: () => {} }));
   let writing = '';
   for await (const chunk of p2) writing += Buffer.from(chunk).toString();
-  assert.match(writing, /Still yours · shared as you type/);
-  assert.match(writing, /Refine…/);
+  assert.match(writing, /Your version · only you see it until Done/);
+  for (const b of ['Revert…', 'Cancel', 'Done']) assert.match(writing, new RegExp(`>(<svg[^]*?</svg> )?${b}<`), b);
   assert.match(await show({ writing: true }), /Ken<!-- --> is still writing|Ken is still writing/, 'others see it is still being written');
 });

@@ -467,7 +467,8 @@ export function createAgents({ model, clock = Date.now, callsPerMinute = CALLS_P
         // A person's own edit in a refinement (#13 ADOPT-20): theirs until an agent has looked at it or it has gone.
         const cs = await model.changesets.get(projectId, r.changeset);
         const item = cs?.status === 'open' ? cs.items.find((it) => it.key === r.itemKey) : null;
-        if (!item || turnOf(cs, item) !== 'agent') {
+        // Shared with Done, it reaches an agent too, until one has looked (Ken, 2026-11-28: agents are authors like anyone).
+        if (!item || (turnOf(cs, item) !== 'agent' && !(item.handed && !item.looked))) {
           await model.inbox.delete(projectId, r.id);
           continue;
         }
