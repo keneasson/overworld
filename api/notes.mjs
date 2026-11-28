@@ -108,7 +108,8 @@ export function editPrompt({ nodes, refinement, item }) {
   const other = [...(diff.title ? [`its title, to "${diff.title.after}"`] : []), ...diff.sections.map((s) => s.name)];
   const ids = diff.behaviours.map((b) => b.id).filter(Boolean);
   return [
-    `${refinement.author} edited ${node.title} (${key}) in their refinement "${cs}". It is their turn in the conversation, and now yours: nobody adopts it until an agent has looked at it. This prompt holds everything you need.`,
+    `${refinement.author} edited ${node.title} (${key}) in their refinement "${cs}" and asked for it to be refined. It was their turn in the conversation, and now it is yours: nobody adopts it until an agent has looked at it. This prompt holds everything you need.`,
+    ...(item.handed?.note ? ['', `What they asked for: ${item.handed.note}`, 'Do what they asked first; it is their instruction for this revision.'] : []),
     ...changed,
     ...(other.length ? ['', `They also changed ${other.join(', ')}; the whole text is below.`] : []),
     '',
@@ -125,6 +126,6 @@ export function editPrompt({ nodes, refinement, item }) {
     `2. Take each one out of the behaviour and make it conversation. On the behaviour itself: comment(item: "${key}", behaviour: the ID, refinement: "${cs}", text), which ${refinement.author} sees under that behaviour in their refinement and can answer there. A question about the direction (a design choice the spec has to record) is an Open question instead: ask(place: "${key}", question). Answer what you can in the thread yourself, with your reasoning, and say what you recommend; leave what only they can decide to them.`,
     `3. Propose a clean revision into the same refinement: propose(refinement: "${cs}", item: "${key}", markdown: the whole text in the strict shape, with each behaviour as Given … when … then …). Keep their meaning and IDs; never write over a part of the spec they didn't touch. Mark ready_for_adoption: [${ids.map((id) => `"${id}"`).join(', ')}] only for behaviours that are clear and testable now.`,
     `4. If their change is already a clean, testable behaviour, propose it as it is with ready_for_adoption, and comment one line on it saying so.`,
-    `Until you mark something ready, ${refinement.author} sees it as with an agent, not as a decision. Don't adopt or decline it: a person does. If they edit it again, it comes back to you.`,
+    `Until you mark something ready, ${refinement.author} sees it as with an agent, not as a decision. Don't adopt it: a person does. If they edit it and say Refine again, it comes back to you.`,
   ].join('\n');
 }

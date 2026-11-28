@@ -47,6 +47,7 @@ async function fullProject(call, mcp) {
   const pid = project.id;
   const cs = (await call('POST', `/api/projects/${pid}/changesets`, { scopeId: nodes[0].id })).body.changeset;
   await call('PUT', `/api/projects/${pid}/changesets/${cs.id}/items`, { key: 'issue-5', title: 'Think about the vibe', markdown: 'Ours.' });
+  await call('POST', `/api/projects/${pid}/changesets/${cs.id}/items/issue-5/refine`, {}); // handed to agents (Refine)
   await call('POST', `/api/projects/${pid}/comments`, { itemKey: 'issue-4', anchor: { section: 'Why' }, text: 'Agreed.', author: 'Ann' });
   const { token } = (await call('POST', `/api/projects/${pid}/agents`, { name: 'Builder' })).body;
   await call('POST', `/api/projects/${pid}/facts`, { text: 'Keep it small.' });

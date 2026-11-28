@@ -104,12 +104,38 @@ export function useItemEditing({ projectId, tree, setComments, onAccepted, onAns
     try {
       const res = await api.decideChangesetItem(projectId, cs.id, key, action, { by: name, reason, ...(behaviours ? { behaviours } : {}) });
       setOthers((os) => os.map((o) => (o.id === res.changeset.id ? res.changeset : o)).filter((o) => o.status === 'open'));
-      if (res.deleted?.length) onRemoved(res.deleted); // a declined new item is dropped from the map (NEW-06)
+      if (res.changeset.id === mine.current) yours(res.changeset); // your own change, adopted as it is or withdrawn
+      if (res.deleted?.length) onRemoved(res.deleted); // a withdrawn new item is dropped from the map (NEW-06)
       if (res.nodes.length) {
         onAccepted(res.nodes);
         setGeneration((g) => g + 1);
         toast('Adopted. Save to send it to GitHub.');
-      } else toast('Declined');
+      } else toast('Withdrawn');
+      return true;
+    } catch (err) {
+      fail(err);
+      return false;
+    } finally {
+      setBusy(false);
+    }
+  }
+  // Your own refinement as the server now has it: what is left in it stays your draft, what left it is no longer.
+  function yours(cs) {
+    const open = cs.status === 'open';
+    setChangeset(open ? cs : null);
+    csPromise.current = open ? Promise.resolve(cs) : null;
+    setDrafts((d) => new Map([...d].filter(([k]) => open && cs.items.some((it) => it.key === k))));
+  }
+  // Refine (Ken, 2026-11-28): you have finished your thought. Your edits, with `note` as the instruction if you give one, go
+  // to an agent, and it is its turn. Edits are shared as you type; this is the only thing you press.
+  async function refine(cs, keys, note = '') {
+    setBusy(true);
+    try {
+      await flush();
+      let now = cs;
+      for (const key of keys) now = (await api.refineChangesetItem(projectId, cs.id, key, { note, by: name })).changeset;
+      if (now.id === mine.current) yours(now);
+      toast(`Sent to an agent to refine${keys.length > 1 ? ` (${keys.length} items)` : ''}`);
       return true;
     } catch (err) {
       fail(err);
@@ -411,5 +437,5 @@ export function useItemEditing({ projectId, tree, setComments, onAccepted, onAns
     storage.set(NAME, v || null);
   };
 
-  return { changeset, others, reloadRefinements, adopt, decline, drafts, generation, conflicts, busy, saving, edited, unsaved, onItsWay, name, setName, change, addItem, drop, accept, discard, saveToGithub, comment, promote, dismiss, restore, movePin, projectId, fail, toast, answer, answerPrompt, hasRead, markRead, flush };
+  return { changeset, others, reloadRefinements, adopt, decline, refine, drafts, generation, conflicts, busy, saving, edited, unsaved, onItsWay, name, setName, change, addItem, drop, accept, discard, saveToGithub, comment, promote, dismiss, restore, movePin, projectId, fail, toast, answer, answerPrompt, hasRead, markRead, flush };
 }

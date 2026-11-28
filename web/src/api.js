@@ -68,6 +68,7 @@ export const api = {
   putChangesetItem: (pid, cid, item) => request('PUT', `/api/projects/${pid}/changesets/${cid}/items`, item),
   newChangesetItem: (pid, cid, item) => request('POST', `/api/projects/${pid}/changesets/${cid}/new`, item),
   dropChangesetItem: (pid, cid, key) => request('DELETE', `/api/projects/${pid}/changesets/${cid}/items/${key}`),
+  refineChangesetItem: (pid, cid, key, body) => request('POST', `/api/projects/${pid}/changesets/${cid}/items/${key}/refine`, body),
   decideChangesetItem: (pid, cid, key, action, body) => request('POST', `/api/projects/${pid}/changesets/${cid}/items/${key}/${action}`, body),
   acceptChangeset: (pid, cid) => request('POST', `/api/projects/${pid}/changesets/${cid}/accept`),
   discardChangeset: (pid, cid) => request('POST', `/api/projects/${pid}/changesets/${cid}/discard`),
