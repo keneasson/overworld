@@ -1032,7 +1032,7 @@ test('ADOPT-20 an agent\'s proposal that is just the item as it is never takes a
   assert.equal(entry?.after.markdown, kens, "Ken's edit stays as he left it");
 });
 
-test('ADOPT-20 a person\'s own edit goes to an agent with a prompt, and the agent answers it in the same refinement: a thread on the behaviour, then a clean revision marked ready', async () => {
+test('ADOPT-20 a person\'s own edit goes to an agent when they say Refine, with a prompt and their instruction, and the agent answers it in the same refinement: a thread on the behaviour, then a clean revision marked ready', async () => {
   const { rest, pid, agent } = await setup();
   const a = await agent('Builder');
   const b = await agent('Reviewer');
@@ -1040,10 +1040,12 @@ test('ADOPT-20 a person\'s own edit goes to an agent with a prompt, and the agen
   const { changeset: cs } = await rest('POST', `/api/projects/${pid}/changesets`, { author: 'Ken' });
   const thinking = claims.body.replace('then it is held.', 'then it is held. (Question - why not reserve a hash? Possible solution: a hash, bumped on save.)');
   await rest('PUT', `/api/projects/${pid}/changesets/${cs.id}/items`, { key: 'issue-11', title: claims.title, markdown: thinking });
+  assert.ok(!(await a.use('zoom')).addressed_to_you_now, 'while he writes it is his: nothing reaches an agent mid-thought');
+  await rest('POST', `/api/projects/${pid}/changesets/${cs.id}/items/issue-11/refine`, { note: 'Is a hash better than the next number?' });
 
   const [edit] = (await a.use('zoom')).addressed_to_you_now;
   assert.deepEqual([edit.refinement, edit.item, edit.from], [cs.id, 'issue-11', 'Ken'], 'handed to the first agent to call, like a comment to @Claude');
-  for (const part of [/^Ken edited #11 Claims \(issue-11\) in their refinement/, /CL-01, changed/, /The spec says:\n> CL-01 Given work, when claimed, then it is held\./, /Possible solution/, /take each one out of the behaviour|Take each one out of the behaviour/, new RegExp(`comment\\(item: "issue-11", behaviour: the ID, refinement: "${cs.id}"`), new RegExp(`propose\\(refinement: "${cs.id}", item: "issue-11"`), /ready_for_adoption: \["CL-01"\]/])
+  for (const part of [/^Ken edited #11 Claims \(issue-11\) in their refinement/, /What they asked for: Is a hash better than the next number\?/, /CL-01, changed/, /The spec says:\n> CL-01 Given work, when claimed, then it is held\./, /Possible solution/, /take each one out of the behaviour|Take each one out of the behaviour/, new RegExp(`comment\\(item: "issue-11", behaviour: the ID, refinement: "${cs.id}"`), new RegExp(`propose\\(refinement: "${cs.id}", item: "issue-11"`), /ready_for_adoption: \["CL-01"\]/])
     assert.match(edit.prompt, part);
   assert.ok(!(await b.use('zoom')).addressed_to_you_now, 'it is the first agent\'s');
   const up = await a.use('standup');
@@ -1068,6 +1070,8 @@ test('ADOPT-20 a person\'s own edit goes to an agent with a prompt, and the agen
 
   await rest('PUT', `/api/projects/${pid}/changesets/${cs.id}/items`, { key: 'issue-11', title: claims.title, markdown: thinking });
   const again = (await rest('GET', `/api/projects/${pid}/changesets`)).changesets.find((c) => c.id === cs.id).items[0];
-  assert.ok(!again.readyForAdoption && !again.looked, 'his next edit is his turn again');
-  assert.equal((await a.use('standup')).addressed_to_you.edits?.[0].refinement, cs.id, 'and it comes back to an agent');
+  assert.ok(!again.readyForAdoption && !again.looked && again.writing, 'his next edit is his turn again');
+  assert.ok(!(await a.use('standup')).addressed_to_you.edits, 'still his until he says Refine');
+  await rest('POST', `/api/projects/${pid}/changesets/${cs.id}/items/issue-11/refine`, {});
+  assert.equal((await a.use('standup')).addressed_to_you.edits?.[0].refinement, cs.id, 'then it comes back to an agent');
 });

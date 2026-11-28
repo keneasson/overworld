@@ -574,17 +574,15 @@ export function createApi({ model, accessKey = '', fetchImpl = fetch, log = cons
         // goes to an agent, through the agents' inbox, and waits for one to look again whatever it had marked ready.
         const entry = cs.items.find((it) => it.key === key);
         const agentSays = typeof body?.agent === 'string' && byAgent(body.agent) ? body.agent : null;
+        // A person's edit is theirs while they write it: shared as they type, and handed to an agent only when they say Refine.
         if (entry && agentSays) entry.looked = { by: agentSays, at: cs.updatedAt };
         else if (entry && !byAgent(cs.author) && !cs.report) {
           delete entry.looked;
           delete entry.readyForAdoption;
+          delete entry.handed;
+          entry.writing = true;
         }
         await model.changesets.put(pid, cs);
-        if (entry && !agentSays && turnOf(cs, entry) === 'agent') {
-          const id = `edit-${cs.id}-${key}`;
-          const held = (await model.inbox.list(pid)).find((r) => r.id === id);
-          await model.inbox.put(pid, { ...held, id, kind: 'edit', changeset: cs.id, itemKey: key, at: held?.at ?? cs.updatedAt });
-        }
         return { changeset: cs, ...(rebased ? { rebased: true } : {}), ...numbered };
       },
     ],
@@ -688,6 +686,30 @@ export function createApi({ model, accessKey = '', fetchImpl = fetch, log = cons
         const dropped = await dropNew(pid, nodes, node ? [node.id] : []);
         if (!node) await model.changesets.put(pid, { ...cs, items: cs.items.filter((it) => it.key !== key) });
         return { changeset: await model.changesets.get(pid, cid), ...dropped };
+      },
+    ],
+
+    [
+      'POST',
+      /^\/api\/projects\/([\w-]+)\/changesets\/([\w-]+)\/items\/(issue-\d+|node-[\w-]+)\/refine$/,
+      // Refine (Ken, 2026-11-28): the person has finished their thought and wants it refined. Their edit, with `note` as the
+      // instruction if they gave one ("this duplicates #12", "do it this way"), goes to an agent; it is the agent's turn.
+      async ({ params: [pid, cid, key], body }) => {
+        const cs = await loadChangeset(pid, cid, { open: true });
+        const entry = cs.items.find((it) => it.key === key);
+        if (!entry) throw new HttpError(404, 'That item is not in this refinement');
+        if (byAgent(cs.author)) throw new ValidationError("an agent's proposal is refined by commenting on it: its author revises it");
+        const now = new Date().toISOString();
+        const note = body?.note == null ? '' : text(body.note, 2000, 'note').trim();
+        delete entry.writing;
+        delete entry.looked;
+        delete entry.readyForAdoption;
+        entry.handed = { at: now, ...(note ? { note } : {}) };
+        cs.updatedAt = now;
+        await model.changesets.put(pid, cs);
+        const id = `edit-${cs.id}-${key}`;
+        await model.inbox.put(pid, { id, kind: 'edit', changeset: cs.id, itemKey: key, at: now });
+        return { changeset: cs };
       },
     ],
 

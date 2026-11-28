@@ -79,11 +79,15 @@ test('EDIT-21 the title comes after one line of where it is and its state, each 
   const fresh = titleRow(await panel('n'));
   assert.match(fresh, />New</);
   assert.doesNotMatch(fresh, /status-text|Idea/, 'a new item is just new');
-  const html = await panel('t', editing({ edited: [{ key: key(13) }] }));
+  const html = await panel('t', editing({ edited: [{ key: key(13) }], changeset: { id: 'k1', author: 'Ken', status: 'open', items: [{ key: key(13), writing: true }] } }));
   const bars = html.match(/<div class="edit-bar"/g) ?? [];
   assert.equal(bars.length, 1);
   assert.ok(html.indexOf('class="edit-bar"') > html.indexOf('class="issue-doc-title"'), 'under the text');
-  assert.match(html, /1 edited/);
+  assert.match(html, /Writing 1 item/);
+  // Edits are shared as you type: the only thing to press is Refine, when the thought is finished (Ken, 2026-11-28).
+  const bar = /<div class="edit-bar"[\s\S]*$/.exec(html)[0];
+  assert.match(bar, /Refine…/);
+  assert.doesNotMatch(bar, /Accept|Discard|>Adopt/);
 });
 
 test('EDIT-10 the expand handle widens the panel and collapses it back, drags to any width with the map still beside it, and is remembered', () => {
@@ -218,5 +222,12 @@ test('ADOPT-21 a person\'s own change shows as with an agent, not as a decision,
   const { prelude } = await prerender(h(Details, { node: t.byId.get('p'), tree: t, lens: LENSES[0], editing: editing({ changeset: { id: 'k1', author: 'Ken', status: 'open', items: [{ key: key(20), base, after }] }, drafts: new Map([[key(20), after]]) }), onPick: () => {}, onFly: () => {}, onAdd: () => {}, onPatch: () => {}, onDelete: () => {}, onClose: () => {}, onCopyLink: () => {} }));
   let html = '';
   for await (const chunk of prelude) html += Buffer.from(chunk).toString();
-  assert.match(html, /Your change is with an agent · waiting/);
+  assert.match(html, /With an agent · waiting/);
+  // While you are still writing it, it is yours: Refine hands it over.
+  const { prelude: p2 } = await prerender(h(Details, { node: t.byId.get('p'), tree: t, lens: LENSES[0], editing: editing({ changeset: { id: 'k1', author: 'Ken', status: 'open', items: [{ key: key(20), base, after, writing: true }] }, drafts: new Map([[key(20), after]]) }), onPick: () => {}, onFly: () => {}, onAdd: () => {}, onPatch: () => {}, onDelete: () => {}, onClose: () => {}, onCopyLink: () => {} }));
+  let writing = '';
+  for await (const chunk of p2) writing += Buffer.from(chunk).toString();
+  assert.match(writing, /Still yours · shared as you type/);
+  assert.match(writing, /Refine…/);
+  assert.match(await show({ writing: true }), /Ken<!-- --> is still writing|Ken is still writing/, 'others see it is still being written');
 });

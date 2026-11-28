@@ -112,15 +112,18 @@ const IssueForm = lazy(() => import('../editor/IssueForm.jsx').then((m) => ({ de
  * opens what it holds across issues, and its comments: #15's, on the area its edits are in (#62 SYNC-01).
  */
 function EditBar({ editing, box = null, comments = [], onPick }) {
-  const { edited, unsaved, saving, busy, onItsWay, changeset, name, setName, accept, discard, saveToGithub } = editing;
+  const { edited, unsaved, saving, busy, onItsWay, changeset, name, setName, saveToGithub } = editing;
   const [naming, setNaming] = useState(false);
   const [reviewing, setReviewing] = useState(false);
-  if (!edited.length && !unsaved.length && !saving && !onItsWay) return null;
-  const status = saving ? 'Saving…' : edited.length ? `${edited.length} edited` : `${unsaved.length} not on GitHub yet`;
+  const [refining, setRefining] = useState(false);
+  // What you are still writing: shared as you type, and yours until you say Refine (Ken, 2026-11-28).
+  const writing = (changeset?.items ?? []).filter((it) => it.writing).map((it) => it.key);
+  if (!writing.length && !unsaved.length && !saving && !onItsWay) return null;
+  const status = saving ? 'Saving…' : writing.length ? `Writing ${writing.length} item${writing.length === 1 ? '' : 's'}` : `${unsaved.length} not on GitHub yet`;
   const talk = box ? threadsOf(comments.filter((c) => c.itemKey === itemKeyOf(box.area) && c.anchor?.on === 'changeset')).filter((t) => !isDismissed(t.root)) : [];
   return (
     <div className="edit-bar" aria-live="polite">
-      <span className="edit-status" title={edited.length ? 'Kept in this changeset until you adopt or discard it' : 'Adopted, waiting to be saved'}>
+      <span className="edit-status" title={writing.length ? 'Shared as you type; Refine hands it to an agent' : 'Adopted, waiting to be saved'}>
         {status}
         {onItsWay > 0 && ` · ${onItsWay} on its way`}
         {name && !naming ? (
@@ -146,19 +149,18 @@ function EditBar({ editing, box = null, comments = [], onPick }) {
             {talk.length > 0 && <Icon name="comment" size={12} />} Review{talk.length > 0 ? ` · ${talk.length}` : ''}
           </button>
         )}
-        <button type="button" className="link-btn" onClick={discard} disabled={busy || (!changeset && !edited.length)}>
-          Discard
-        </button>
-        {edited.length > 0 ? (
-          <button type="button" className="primary" onClick={accept} disabled={busy}>
-            <Icon name="check" size={14} /> Adopt
+        {writing.length > 0 && (
+          <button type="button" className={unsaved.length ? '' : 'primary'} onClick={() => setRefining(true)} disabled={busy || refining} title="You have finished your thought: an agent refines what you wrote">
+            Refine…
           </button>
-        ) : (
-          <button type="button" className="primary" onClick={saveToGithub} disabled={busy || !unsaved.length} title="Send accepted changes to GitHub">
+        )}
+        {unsaved.length > 0 && (
+          <button type="button" className="primary" onClick={saveToGithub} disabled={busy} title="Send adopted changes to GitHub">
             Save to GitHub
           </button>
         )}
       </span>
+      {refining && <RefineBox cs={changeset} editing={editing} keys={writing} onDone={() => setRefining(false)} />}
       {box && reviewing && <ChangesetReview box={box} threads={talk} editing={editing} onPick={onPick} />}
     </div>
   );
@@ -261,24 +263,90 @@ const CONFLICT = (
  * Refine: a proposal is never declined, it is refined (Ken, 2026-11-28). Saying what should change instead ("let's do
  * this", "this duplicates #X") goes to its author as a comment on that part, and the author revises it or withdraws it.
  */
-function RefineBox({ cs, item, at, editing, onDone }) {
+function RefineBox({ cs, item, at, editing, onDone, keys = null }) {
   const [said, setSaid] = useState('');
+  // Your own change is handed over as it stands, with what you say as the instruction; anyone else's is refined by telling its author.
+  const own = Boolean(keys);
   const send = async () => {
+    if (own) return (await editing.refine(cs, keys, said.trim())) && onDone();
     if (!said.trim()) return;
     if (await editing.comment(item.key, { on: 'behaviour', behaviour: at, refinement: cs.id }, said.trim())) onDone();
   };
   return (
     <div className="refinement-decline">
-      <textarea aria-label="How should it change?" placeholder={`What should change? “Let’s do this instead…”, or “This duplicates #…”. ${cs.author} revises it.`} value={said} maxLength={2000} rows={2} autoFocus onChange={(e) => setSaid(e.target.value)} />
+      <textarea
+        aria-label="How should it change?"
+        placeholder={own ? 'Anything to tell the agent? (optional: your edits say the rest)' : `What should change? “Let’s do this instead…”, or “This duplicates #…”. ${cs.author} revises it.`}
+        value={said}
+        maxLength={2000}
+        rows={2}
+        autoFocus
+        onChange={(e) => setSaid(e.target.value)}
+      />
       <div className="edit-actions">
         <button type="button" onClick={onDone} disabled={editing.busy}>
           Cancel
         </button>
-        <button type="button" className="primary" onClick={send} disabled={editing.busy || !said.trim()}>
-          Send to {cs.author}
+        <button type="button" className="primary" onClick={send} disabled={editing.busy || (!own && !said.trim())}>
+          {own ? 'Refine' : `Send to ${cs.author}`}
         </button>
       </div>
     </div>
+  );
+}
+
+/**
+ * Your own change to an item (#13 ADOPT-20, ADOPT-21): yours while you write it, shared as you type; Refine hands it to an
+ * agent with what you say; once an agent marks it ready it is yours to adopt, or to refine again. Withdraw takes it back.
+ */
+function YourChange({ cs, item, editing }) {
+  const turn = turnOf(cs, item);
+  const [refining, setRefining] = useState(false);
+  const [open, setOpen] = useState(false);
+  const words = { writing: 'Still yours · shared as you type', agent: 'With an agent · waiting', talking: 'An agent answered · not ready yet' }[turn] ?? 'Ready to adopt';
+  const why = {
+    writing: 'Say Refine when you have finished your thought, and an agent takes it from there.',
+    agent: 'An agent reads it, turns questions in it into conversation, and brings it back ready to adopt.',
+    talking: 'Its questions are in the threads; it comes back once an agent marks it ready. Edit and Refine again to steer it.',
+  }[turn] ?? `An agent marked ${item.readyForAdoption?.join(', ') || 'it'} ready.`;
+  return (
+    <section className={`refinement your-change turn-${turn ?? 'ready'}`} aria-label="Your change">
+      <p className="turn-note" role="status">
+        <Icon name={turn ? 'comment' : 'check'} size={16} /> <strong>{words}</strong>
+        <span className="empty-note"> {why}</span>
+      </p>
+      {refining ? (
+        <RefineBox cs={cs} item={item} at={TITLE_CHANGE} editing={editing} keys={[item.key]} onDone={() => setRefining(false)} />
+      ) : (
+        <div className="edit-actions">
+          <button type="button" className="icon-btn" aria-haspopup="menu" aria-expanded={open} aria-label="More" title="More" onClick={() => setOpen((o) => !o)}>
+            …
+          </button>
+          {open && (
+            <span role="menu" className="turn-menu">
+              <button type="button" role="menuitem" onClick={async () => (await editing.decline(cs, item.key, 'Withdrawn by its author')) && setOpen(false)} disabled={editing.busy}>
+                Withdraw
+              </button>
+              {turn && (
+                <button type="button" role="menuitem" onClick={async () => (await editing.adopt(cs, item.key)) && setOpen(false)} disabled={editing.busy} title="Adopt it without waiting for an agent: the item takes it, and waits for a save to reach GitHub">
+                  Adopt as is
+                </button>
+              )}
+            </span>
+          )}
+          {turn !== 'agent' && (
+            <button type="button" className={turn === 'writing' ? 'primary' : ''} onClick={() => setRefining(true)} disabled={editing.busy} title="You have finished your thought: an agent refines it">
+              Refine…
+            </button>
+          )}
+          {!turn && (
+            <button type="button" className="primary" onClick={() => editing.adopt(cs, item.key)} disabled={editing.busy} title="Adopt it: the item takes it, and waits for a save to reach GitHub">
+              <Icon name="check" size={16} /> Adopt
+            </button>
+          )}
+        </div>
+      )}
+    </section>
   );
 }
 
@@ -689,8 +757,8 @@ function Refinement({ cs, item, node, editing, comments, inline, listed = false,
 function WithAnAgent({ turn, cs, item, editing }) {
   const yours = cs.author === authorOf(editing.name);
   const [open, setOpen] = useState(false);
-  const words = turn === 'agent' ? 'Sent to an agent · waiting' : 'An agent answered · not ready yet';
-  const why = turn === 'agent' ? 'An agent reads it first: questions in it become conversation, and it comes back ready to adopt.' : 'Its questions are in the threads above; it comes back once an agent marks it ready.';
+  const words = turn === 'writing' ? `${cs.author} is still writing` : turn === 'agent' ? 'Sent to an agent · waiting' : 'An agent answered · not ready yet';
+  const why = turn === 'writing' ? 'It is shared as they type; it goes to an agent when they say Refine.' : turn === 'agent' ? 'An agent reads it first: questions in it become conversation, and it comes back ready to adopt.' : 'Its questions are in the threads above; it comes back once an agent marks it ready.';
   return (
     <div className="refinement-turn">
       <p className="turn-note" role="status">
@@ -1200,12 +1268,11 @@ export function Details({ node, atBehaviour = null, tree, lens, comments = [], e
   const proposals = editing.others.flatMap((cs) => cs.items.filter((it) => it.key === key && !it.new && it.after).map((it) => ({ cs, item: it })));
   // Your own change to it, as an agent sees it (#13 ADOPT-21): with an agent until one marks it ready.
   const yourEdit = editing.changeset?.items?.find((it) => it.key === key && !it.new);
-  const yourTurn = yourEdit ? turnOf(editing.changeset, yourEdit) : null;
   // One refinement at a time is read in the text, its changes in their places (#13 ADOPT-18), until the person edits the text.
   const [active, setActive] = useState(null);
   const [editingText, setEditingText] = useState(null);
   const inReview = editingText === node.id ? null : (proposals.find((p) => p.cs.id === active) ?? proposals[0])?.cs ?? null;
-  const madeIn = theirs ? editing.others.find((cs) => cs.id === node.refinement && cs.items.some((it) => it.key === key && it.new)) : null;
+  const madeIn = theirs ? editing.others.find((cs) => cs.id === node.refinement && cs.items.some((it) => it.key === key && it.new)) : node.refinement && editing.changeset?.id === node.refinement ? editing.changeset : null;
   // The item's open questions as the map has them, each answered directly under itself in the text (#68 ANSWER-01).
   const questions = useMemo(() => (editable ? questionsIn(key, editableOf(node).markdown) : []), [editable, key, node.body]); // eslint-disable-line react-hooks/exhaustive-deps
   // Every behaviour already written, drafts included, so a new behaviour's ID never collides.
@@ -1331,12 +1398,7 @@ export function Details({ node, atBehaviour = null, tree, lens, comments = [], e
           onEdit={editable ? () => setEditingText(node.id) : null}
         />
       ))}
-      {yourTurn && (
-        <p className="turn-note your-turn" role="status">
-          <Icon name="comment" size={16} /> <strong>{yourTurn === 'agent' ? 'Your change is with an agent · waiting' : 'An agent answered your change · not ready yet'}</strong>
-          <span className="empty-note"> Keep editing: each edit goes back to it.</span>
-        </p>
-      )}
+      {yourEdit && <YourChange cs={editing.changeset} item={yourEdit} editing={editing} />}
       {!inReview && <div className="doc" ref={docRef} onFocusCapture={onDocFocus}>
         {editable ? (
           <Suspense fallback={readOnly}>
