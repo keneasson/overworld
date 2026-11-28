@@ -136,7 +136,7 @@ test('EDIT-23 scrolling or pinching inside the panel never reaches the map', () 
   assert.deepEqual(reached, ['wheel']);
 });
 
-test('ADOPT-05 ADOPT-17 ADOPT-18 a refinement is read in the item itself: each change in its place, the whole section with its edits marked, each with its own Adopt, and a bar to step through them', async () => {
+test('ADOPT-05 ADOPT-17 ADOPT-18 a refinement is read in the item itself: each change in its place, the whole section with its edits marked, each with its own Adopt and Refine, and a bar to step through them', async () => {
   const { Details } = await import('../src/components/Panel.jsx');
   const { wordDiff } = await import('@shared/word-diff.js');
   assert.deepEqual(wordDiff('then it shows as Fog, because', 'then it shows as #22 STRAY-01 says, because'), [
@@ -183,7 +183,10 @@ test('ADOPT-05 ADOPT-17 ADOPT-18 a refinement is read in the item itself: each c
   assert.doesNotMatch(doc, /diff-fold/);
   assert.match(doc, /then it shows as <del class="diff-del">Fog,<\/del><ins class="diff-ins">#22 STRAY-01 says,<\/ins> because/, 'a behaviour as one text, its edits in place');
   assert.doesNotMatch(doc, /class="change-before"/, 'never the old block above the new');
-  assert.equal(doc.match(/class="edit-actions change-actions"/g).length, 2, 'each change has its own Adopt and Decline');
+  assert.equal(doc.match(/class="edit-actions change-actions"/g).length, 2, 'each change has its own Adopt and Refine');
+  // A proposal is adopted or refined, never declined: what is wrong with it goes back to its author (Ken, 2026-11-28).
+  assert.equal(doc.match(/Refine…/g).length, 2);
+  assert.doesNotMatch(html, /Decline/);
   assert.doesNotMatch(doc, /data-change="section:Acceptance"/, "an edit made since isn't the refinement's");
 });
 

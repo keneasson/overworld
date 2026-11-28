@@ -120,7 +120,7 @@ function EditBar({ editing, box = null, comments = [], onPick }) {
   const talk = box ? threadsOf(comments.filter((c) => c.itemKey === itemKeyOf(box.area) && c.anchor?.on === 'changeset')).filter((t) => !isDismissed(t.root)) : [];
   return (
     <div className="edit-bar" aria-live="polite">
-      <span className="edit-status" title={edited.length ? 'Kept in this changeset until you accept or discard it' : 'Accepted, waiting to be saved'}>
+      <span className="edit-status" title={edited.length ? 'Kept in this changeset until you adopt or discard it' : 'Adopted, waiting to be saved'}>
         {status}
         {onItsWay > 0 && ` · ${onItsWay} on its way`}
         {name && !naming ? (
@@ -151,7 +151,7 @@ function EditBar({ editing, box = null, comments = [], onPick }) {
         </button>
         {edited.length > 0 ? (
           <button type="button" className="primary" onClick={accept} disabled={busy}>
-            <Icon name="check" size={14} /> Accept
+            <Icon name="check" size={14} /> Adopt
           </button>
         ) : (
           <button type="button" className="primary" onClick={saveToGithub} disabled={busy || !unsaved.length} title="Send accepted changes to GitHub">
@@ -258,14 +258,38 @@ const CONFLICT = (
 );
 
 /**
+ * Refine: a proposal is never declined, it is refined (Ken, 2026-11-28). Saying what should change instead ("let's do
+ * this", "this duplicates #X") goes to its author as a comment on that part, and the author revises it or withdraws it.
+ */
+function RefineBox({ cs, item, at, editing, onDone }) {
+  const [said, setSaid] = useState('');
+  const send = async () => {
+    if (!said.trim()) return;
+    if (await editing.comment(item.key, { on: 'behaviour', behaviour: at, refinement: cs.id }, said.trim())) onDone();
+  };
+  return (
+    <div className="refinement-decline">
+      <textarea aria-label="How should it change?" placeholder={`What should change? “Let’s do this instead…”, or “This duplicates #…”. ${cs.author} revises it.`} value={said} maxLength={2000} rows={2} autoFocus onChange={(e) => setSaid(e.target.value)} />
+      <div className="edit-actions">
+        <button type="button" onClick={onDone} disabled={editing.busy}>
+          Cancel
+        </button>
+        <button type="button" className="primary" onClick={send} disabled={editing.busy || !said.trim()}>
+          Send to {cs.author}
+        </button>
+      </div>
+    </div>
+  );
+}
+
+/**
  * One change of a refinement where it is in the document (#13 ADOPT-18): a line saying what it is and what it did, then
  * the part itself as one text with its edits marked in it (an added one marked whole, a removed one struck), its
- * conversation, and its own Adopt and Decline (ADOPT-05), so each is decided on its own.
+ * conversation, and its own Adopt and Refine (ADOPT-05), so each is decided on its own.
  */
 function ChangeHere({ at, label, summary = null, change, before, after, conflict = false, ready = false, cs, item, threads, editing, talkable = true, offered = true, current = false, tick = null, decide, title = false, rich = false }) {
   const talk = useTalk({ cs, item, on: at, label, text: after, before: change === 'changed' ? before : '', threads, editing });
-  const [declining, setDeclining] = useState(false);
-  const [reason, setReason] = useState('');
+  const [refining, setRefining] = useState(false);
   const [picked, setPicked] = useState(null); // words selected in a section as it reads: { start, end } in its text
   const shown = talkable ? talk : null;
   // A section reads as itself (its lists, tables, emphasis) with its edits marked; words selected in it can still be commented on.
@@ -315,22 +339,12 @@ function ChangeHere({ at, label, summary = null, change, before, after, conflict
       )}
       {shown?.body}
       {offered &&
-        (declining ? (
-          <div className="refinement-decline">
-            <textarea aria-label="Why decline (optional)" placeholder="Why not? (optional: its author sees this)" value={reason} maxLength={2000} rows={2} onChange={(e) => setReason(e.target.value)} />
-            <div className="edit-actions">
-              <button type="button" onClick={() => setDeclining(false)} disabled={editing.busy}>
-                Keep it
-              </button>
-              <button type="button" className="armed" onClick={async () => (await decide('decline', reason)) && setDeclining(false)} disabled={editing.busy}>
-                Decline
-              </button>
-            </div>
-          </div>
+        (refining ? (
+          <RefineBox cs={cs} item={item} at={at} editing={editing} onDone={() => setRefining(false)} />
         ) : (
           <div className="edit-actions change-actions">
-            <button type="button" onClick={() => setDeclining(true)} disabled={editing.busy}>
-              Decline…
+            <button type="button" onClick={() => setRefining(true)} disabled={editing.busy} title={`Say what should change instead, or that it duplicates another: ${cs.author} revises it`}>
+              Refine…
             </button>
             <button type="button" className="primary" onClick={() => decide('adopt')} disabled={editing.busy} title={`Adopt just this: the item takes it, the rest stays to decide, and it waits for a save to reach GitHub`}>
               <Icon name="check" size={16} /> Adopt
@@ -521,8 +535,6 @@ function Refinement({ cs, item, node, editing, comments, inline, listed = false,
   const tick = (k, on) => setTicks((t) => (on ? new Set([...t, k]) : new Set([...t].filter((x) => x !== k))));
   const all = keys.length > 0 && ticked.length === keys.length;
   const nothing = !keys.length;
-  const [declining, setDeclining] = useState(false);
-  const [reason, setReason] = useState('');
   const key = item.key;
   // With nothing to tick (it proposes the item as it is), the whole item is decided.
   const picks = nothing ? undefined : ticked;
@@ -545,21 +557,17 @@ function Refinement({ cs, item, node, editing, comments, inline, listed = false,
     const i = order.indexOf(at);
     go(order[i < 0 ? (by > 0 ? 0 : order.length - 1) : (i + by + order.length) % order.length]);
   };
-  const decide = (k) => async (action, why = '') => {
+  const decide = (k) => async () => {
     const i = order.indexOf(k);
     const then = order[i + 1] ?? order[i - 1] ?? null;
-    const ok = action === 'adopt' ? await editing.adopt(cs, key, [k]) : await editing.decline(cs, key, why, [k]);
+    const ok = await editing.adopt(cs, key, [k]);
     if (ok) {
       tick(k, false);
       if (then) go(then);
     }
     return ok;
   };
-  const done = () => {
-    setTicks(new Set());
-    setDeclining(false);
-    setReason('');
-  };
+  const done = () => setTicks(new Set());
   const left = order.length;
   const here = (k, more) => {
     const common = { at: k, cs, item, threads, editing, offered: !turn, current: k === at, decide: decide(k), ready: ready.has(k) };
@@ -613,18 +621,6 @@ function Refinement({ cs, item, node, editing, comments, inline, listed = false,
         {ready.size > 0 && <p className="refinement-ready">Ready for adoption: {[...ready].join(', ')}</p>}
         {turn ? (
           <WithAnAgent turn={turn} cs={cs} item={item} editing={editing} />
-        ) : declining ? (
-          <div className="refinement-decline">
-            <textarea aria-label="Why decline (optional)" placeholder="Why not? (optional: its author sees this)" value={reason} maxLength={2000} rows={2} onChange={(e) => setReason(e.target.value)} />
-            <div className="edit-actions">
-              <button type="button" onClick={() => setDeclining(false)} disabled={editing.busy}>
-                Keep it
-              </button>
-              <button type="button" className="armed" onClick={async () => (await editing.decline(cs, key, reason, picks)) && done()} disabled={editing.busy || (!nothing && !ticked.length)}>
-                Decline{count}
-              </button>
-            </div>
-          </div>
         ) : (
           <div className="refinement-bulk">
             {!nothing && (
@@ -640,9 +636,6 @@ function Refinement({ cs, item, node, editing, comments, inline, listed = false,
               </label>
             )}
             <span className="edit-actions">
-              <button type="button" className="small" onClick={() => setDeclining(true)} disabled={editing.busy || (!nothing && !ticked.length)}>
-                Decline{count}…
-              </button>
               <button
                 type="button"
                 className="small"
@@ -690,7 +683,7 @@ function Refinement({ cs, item, node, editing, comments, inline, listed = false,
 }
 
 /**
- * A person's own change, still with an agent (#13 ADOPT-21): it says so in place of Adopt and Decline, which come once an
+ * A person's own change, still with an agent (#13 ADOPT-21): it says so in place of Adopt and Refine, which come once an
  * agent marks it ready. A small menu keeps a way out, so nobody is stuck waiting: adopt it as it is, or withdraw it.
  */
 function WithAnAgent({ turn, cs, item, editing }) {
@@ -710,9 +703,11 @@ function WithAnAgent({ turn, cs, item, editing }) {
         </button>
         {open && (
           <span role="menu" className="turn-menu">
-            <button type="button" role="menuitem" onClick={async () => (await editing.decline(cs, item.key, yours ? 'Withdrawn by its author' : '')) && setOpen(false)} disabled={editing.busy}>
-              {yours ? 'Withdraw' : 'Decline'}
-            </button>
+            {yours && (
+              <button type="button" role="menuitem" onClick={async () => (await editing.decline(cs, item.key, 'Withdrawn by its author')) && setOpen(false)} disabled={editing.busy}>
+                Withdraw
+              </button>
+            )}
             <button type="button" role="menuitem" onClick={async () => (await editing.adopt(cs, item.key)) && setOpen(false)} disabled={editing.busy} title="Adopt it without waiting for an agent: the item takes it, and waits for a save to reach GitHub">
               Adopt as is
             </button>
@@ -725,12 +720,11 @@ function WithAnAgent({ turn, cs, item, editing }) {
 
 /**
  * A new item in someone else's refinement (NEW-03), decided as a whole, its title and its behaviours (ADOPT-05): adopted,
- * it joins the spec and waits for a save to reach GitHub (NEW-04); declined, it is dropped, with what is inside it, and
- * never reaches GitHub (NEW-06). The rest of the refinement stays to decide (ADOPT-06).
+ * it joins the spec and waits for a save to reach GitHub (NEW-04); refined, its author revises it, or withdraws it, and
+ * what is withdrawn never reaches GitHub (NEW-06). The rest of the refinement stays to decide (ADOPT-06).
  */
 function NewItemReview({ cs, node, editing }) {
-  const [declining, setDeclining] = useState(false);
-  const [reason, setReason] = useState('');
+  const [refining, setRefining] = useState(false);
   const ids = useMemo(() => compareItems({ title: '', markdown: '' }, editableOf(node)).behaviours.map((b) => b.id).filter(Boolean), [node]);
   // The spec takes a new item's parent first, when that is new too.
   const waitsOn = node.parent?.refinement ? node.parent : null;
@@ -745,25 +739,15 @@ function NewItemReview({ cs, node, editing }) {
         </span>
       </div>
       <p className="refinement-note">
-        It isn’t in the spec until it is adopted. Adopt or Decline takes the whole {KIND_LABEL[node.kind]?.toLowerCase() ?? 'item'}: its title{ids.length ? ` and ${ids.join(', ')}` : ''}.
+        It isn’t in the spec until it is adopted. Adopt takes the whole {KIND_LABEL[node.kind]?.toLowerCase() ?? 'item'}: its title{ids.length ? ` and ${ids.join(', ')}` : ''}.
       </p>
       {waitsOn && <p className="empty-note">It is inside “{waitsOn.title}”, which is new too: adopt that first.</p>}
-      {declining ? (
-        <div className="refinement-decline">
-          <textarea aria-label="Why decline (optional)" placeholder="Why not? (optional: its author sees this)" value={reason} maxLength={2000} rows={2} onChange={(e) => setReason(e.target.value)} />
-          <div className="edit-actions">
-            <button type="button" onClick={() => setDeclining(false)} disabled={editing.busy}>
-              Keep it
-            </button>
-            <button type="button" className="armed" onClick={() => editing.decline(cs, key, reason)} disabled={editing.busy} title={inside ? `Drops it, and the ${inside} new item${inside === 1 ? '' : 's'} inside it` : 'Drops it: it never reaches GitHub'}>
-              Decline{inside ? ` with ${inside} inside` : ''}
-            </button>
-          </div>
-        </div>
+      {refining ? (
+        <RefineBox cs={cs} item={{ key }} at={TITLE_CHANGE} editing={editing} onDone={() => setRefining(false)} />
       ) : (
         <div className="edit-actions">
-          <button type="button" onClick={() => setDeclining(true)} disabled={editing.busy}>
-            Decline…
+          <button type="button" onClick={() => setRefining(true)} disabled={editing.busy} title={`Say what should change instead, or that it duplicates another: ${cs.author} revises it, or withdraws it`}>
+            Refine…
           </button>
           <button type="button" className="primary" onClick={() => editing.adopt(cs, key)} disabled={editing.busy || Boolean(waitsOn)} title="Adopt it: it joins the spec, and waits for a save to reach GitHub">
             <Icon name="check" size={16} /> Adopt
@@ -1279,7 +1263,7 @@ export function Details({ node, atBehaviour = null, tree, lens, comments = [], e
           </span>
         )}
         {node.refinement && (
-          <span className="pill pill-new" title={theirs ? 'New in someone else’s refinement: adopt or decline it below.' : 'New in your refinement: Accept adopts it, Discard drops it.'}>
+          <span className="pill pill-new" title={theirs ? 'New in someone else’s refinement: adopt or decline it below.' : 'New in your refinement: Adopt takes it into the spec, Discard drops it.'}>
             New
           </span>
         )}
