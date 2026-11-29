@@ -102,3 +102,35 @@ test('FIND-03 chosen filters stay on as the map moves, and the list follows what
   assert.ok(moved.rows.every((m) => m.node.tags.includes('ui')), 'the filter is still on');
   assert.deepEqual(titles(findList(matches, [], inViewOf('bar')).rows).length, 4, 'cleared, everything is back');
 });
+
+test('FIND-05 an item’s number, with or without its #, lists that item first, then the items whose numbers start with it', () => {
+  const numbered = buildTree([
+    { id: 'root', parentId: null, title: 'Project', kind: 'project', status: 'planned' },
+    issue(57, 'Fifty-seven', spec(['A-01'])),
+    issue(574, 'Store IDs', spec(['BEH-07'])),
+    issue(5741, 'Later', spec(['B-01'])),
+  ]);
+  assert.deepEqual(search(numbered, '#574').map((r) => r.node.title), ['#574 Store IDs', '#5741 Later']);
+  assert.deepEqual(search(numbered, '574').map((r) => r.node.title), ['#574 Store IDs', '#5741 Later']);
+  assert.deepEqual(search(numbered, '57').map((r) => r.node.title), ['#57 Fifty-seven', '#574 Store IDs', '#5741 Later']);
+});
+
+test('FIND-06 behaviours close in meaning to the words are listed after the word matches, best first, never twice', async () => {
+  const { similarTo } = await import('../src/model/search.js');
+  const meant = buildTree([
+    { id: 'root', parentId: null, title: 'Project', kind: 'project', status: 'planned' },
+    issue(572, 'One live document', spec(['LIVE-05', 'LIVE-06'])),
+    issue(9, 'Report a bug', spec(['REPORT-02'])),
+    { ...issue(600, 'LIVE-05 One shared live document', spec(['LIVE-05'])), parentId: 'n572' },
+  ]);
+  const at = (x, y) => [x, y, Math.sqrt(Math.max(0, 1 - x * x - y * y))];
+  const vectors = new Map([['issue-572:LIVE-05', at(0.9, 0.1)], ['issue-600:LIVE-05', at(0.9, 0.1)], ['issue-572:LIVE-06', at(0.7, 0.2)], ['issue-9:REPORT-02', at(0, 1)]]);
+  const query = at(1, 0);
+  const close = similarTo(meant, query, vectors);
+  assert.deepEqual(close.map((r) => r.behaviour.id), ['LIVE-05', 'LIVE-06'], 'the close ones, best first; the far one left out');
+  assert.ok(close.every((r) => r.similar), 'each is marked as similar');
+  assert.equal(close[0].node.title, '#600 LIVE-05 One shared live document', 'a behaviour on its parent and its own item is listed once, on its own');
+  const words = search(meant, 'LIVE-05');
+  assert.deepEqual(similarTo(meant, query, vectors, { skip: words }).map((r) => r.behaviour.id), ['LIVE-06'], 'a word match is not listed again');
+  assert.deepEqual(similarTo(meant, query, new Map()), [], 'without vectors, search is words alone');
+});

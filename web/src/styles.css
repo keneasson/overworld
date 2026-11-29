@@ -3042,6 +3042,13 @@ button.danger.armed {
   font-size: 12px;
   color: var(--muted);
 }
+.match-similar {
+  flex: none;
+  align-self: center;
+  font-size: 11px;
+  opacity: 0.75;
+}
+
 .match-markers {
   display: inline-flex;
   gap: 3px;
