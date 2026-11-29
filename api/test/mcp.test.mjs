@@ -278,6 +278,9 @@ test('ADOPT-03 ADOPT-05 ADOPT-06 ADOPT-14 a person reviews a refinement one beha
   assert.deepEqual(asked.anchor, { on: 'behaviour', section: 'Behaviours', behaviour: 'CL-05', refinement }, 'on the behaviour as the refinement proposes it, not the adopted text');
   const threads = async () => refinementThreads((await rest('GET', `/api/projects/${pid}/comments/issue-11`)).comments, (await rest('GET', `/api/projects/${pid}/changesets`)).changesets.find((c) => c.id === refinement));
   assert.equal((await threads()).get('CL-05').unanswered, 1, 'it waits for the refinement\'s author: a badge on CL-05');
+  const heading = 'section:Why issues are not always visible on the map. Tasks should be houses, not countries.';
+  const onSection = await rest('POST', `/api/projects/${pid}/comments`, { itemKey: 'issue-11', anchor: { on: 'behaviour', behaviour: heading, refinement }, text: 'Mixed case, please.', author: 'Ken' });
+  assert.equal(onSection.comment?.anchor.behaviour, heading, `a change to a section whose heading is a whole sentence can be commented on too: ${onSection.error ?? ''}`);
 
   // A comment can be on one clause of it, too (ADOPT-03): the agent gets the words it is on.
   const then = (await rest('POST', `/api/projects/${pid}/comments`, { itemKey: 'issue-11', anchor: { on: 'phrase', behaviour: 'CL-05', refinement, quote: 'five minutes', prefix: 'then it expires in ', suffix: '.' }, text: 'Too short.', author: 'Ken' })).comment;
