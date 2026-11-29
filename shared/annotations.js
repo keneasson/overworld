@@ -92,7 +92,9 @@ const str = (v, max, what) => {
 export function cleanAnchor(a = {}) {
   const on = onOf(a);
   if (on === 'place' || on === 'changeset') return { on };
-  const behaviour = str(a.behaviour, 40, 'anchor.behaviour');
+  // A behaviour ID, or a change in a refinement as changeKeys names it: 'title', or 'section:<its heading>', and a heading
+  // written as a whole sentence (as #78's were) is long.
+  const behaviour = str(a.behaviour, String(a.behaviour ?? '').startsWith('section:') ? 400 : 40, 'anchor.behaviour');
   // On a behaviour as a refinement proposes it (#13 ADOPT-14), not the adopted text: the thread stays with that behaviour
   // through every revision of the refinement.
   const refinement = str(a.refinement, 40, 'anchor.refinement');
