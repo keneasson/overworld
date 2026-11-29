@@ -147,9 +147,19 @@ export function selectedTarget(view) {
   } catch {
     return null;
   }
-  const { doc } = view.state;
+  return rangeTarget(view.state.doc, from, to);
+}
+
+/**
+ * What a selection from `from` to `to` comments on (NOTE-15): the words selected, kept within one section. A selection in a
+ * section's heading (a long-press on "Behaviours" on a phone) is the whole section, since a heading has no words of its own to
+ * quote; anything else that leaves nothing to quote is the paragraph or behaviour it is in. Null when only space is selected.
+ */
+export function rangeTarget(doc, from, to) {
   const texts = sectionTexts(doc);
   const s = sectionOf(texts, from);
+  const $from = doc.resolve(from);
+  if ($from.parent.type.name === 'heading' && $from.parent.attrs.level === 2) return sectionTarget(doc, texts, s.name);
   to = Math.min(to, s.to);
   const text = doc.textBetween(from, to, '\n', OBJECT);
   const lead = text.length - text.trimStart().length;
@@ -158,7 +168,8 @@ export function selectedTarget(view) {
   // A drag that stops part way through a word takes the whole word.
   const a = wordAt(doc, from + lead);
   const b = wordAt(doc, to - trail);
-  return target(doc, texts, 'phrase', Math.min(from + lead, a?.from ?? Infinity), Math.max(to - trail, b?.to ?? -Infinity));
+  const picked = target(doc, texts, 'phrase', Math.min(from + lead, a?.from ?? Infinity), Math.max(to - trail, b?.to ?? -Infinity));
+  return picked.anchor.quote?.trim() ? picked : blockTarget(doc, texts, from);
 }
 
 /** The next wider thing around a target: a word's paragraph or behaviour, then its section. Null at a section. */
