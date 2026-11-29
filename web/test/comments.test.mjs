@@ -6,7 +6,7 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import { getSchema } from '@tiptap/core';
 import { quoteOf } from '@shared/annotations.js';
 import { EXTENSIONS, parseMarkdown } from '../src/editor/rich-text.js';
-import { describe, rangeOf, sectionTexts } from '../src/editor/targets.js';
+import { describe, rangeOf, rangeTarget, sectionTexts } from '../src/editor/targets.js';
 import { notes } from '../src/editor/shape-extension.js';
 import { Composer, posts } from '../src/editor/Annotate.jsx';
 import { CommentToggle, escapeDoes } from '../src/components/Chrome.jsx';
@@ -86,4 +86,24 @@ test('NOTE-16 Esc switches the Comment control off, before it closes anything; i
   assert.equal(escapeDoes({ commenting: true, inBox: false }), 'stop commenting');
   assert.equal(escapeDoes({ commenting: true, inBox: true }), null, 'the box closes itself, and the control stays on');
   assert.equal(escapeDoes({ commenting: false, inBox: false }), 'close');
+});
+
+test('NOTE-15 a selection in a section heading comments on the whole section, and a selection always has something to quote', () => {
+  const at = (text, nth = 0) => {
+    let found = -1;
+    let seen = 0;
+    doc.descendants((n, pos) => {
+      if (found < 0 && n.isText && n.text.includes(text) && seen++ === nth) found = pos + n.text.indexOf(text);
+    });
+    return found;
+  };
+  const heading = at('Behaviours');
+  const onHeading = rangeTarget(doc, heading, heading + 'Behaviours'.length);
+  assert.equal(onHeading.on, 'section', 'a long-press on the heading is the whole section');
+  assert.deepEqual(onHeading.anchor, { on: 'section', section: 'Behaviours' });
+  const words = at('shaped like');
+  const phrase = rangeTarget(doc, words, words + 'shaped like'.length);
+  assert.equal(phrase.on, 'phrase');
+  assert.equal(phrase.anchor.quote, 'shaped like');
+  assert.equal(rangeTarget(doc, words - 1, words - 1 + 1), null, 'only a space selected is nothing');
 });
