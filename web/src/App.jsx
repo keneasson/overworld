@@ -11,7 +11,8 @@ import { Composer, YouContext } from './editor/Annotate.jsx';
 import { Details, ReviewList } from './components/Panel.jsx';
 import { Matches } from './components/Matches.jsx';
 import { Report } from './components/Report.jsx';
-import { search } from './model/search.js';
+import { search, similarTo } from './model/search.js';
+import { behaviourVectors, loadEmbedder } from './model/embedder.js';
 import { findList } from './model/find.js';
 import { useItemEditing } from './editor/useItemEditing.js';
 import { isMapped } from './editor/items.js';
@@ -580,12 +581,39 @@ export function App() {
     },
     [visible, scene],
   );
+  const words = useMemo(() => (tree && panelMode === 'find' ? search(tree, query, Infinity) : []), [tree, panelMode, query]);
+  // Behaviours close in meaning join the word matches once the browser's model is ready (#53 FIND-06). The model and the
+  // project's vectors load on the first search that needs them, and if they can't, search is words alone.
+  const [similar, setSimilar] = useState([]);
+  const meaning = useRef({ projectId: null, ready: null });
+  useEffect(() => {
+    const q = query.trim();
+    setSimilar([]);
+    if (!tree || panelMode !== 'find' || q.length < 3 || /^#?\d+$|^[a-z][a-z0-9]*-[0-9]*$/i.test(q)) return;
+    if (meaning.current.projectId !== projectId) meaning.current = { projectId, ready: null };
+    let live = true;
+    const t = setTimeout(async () => {
+      try {
+        meaning.current.ready ??= Promise.all([loadEmbedder(), behaviourVectors(projectId)]);
+        const [embedder, vectors] = await meaning.current.ready;
+        // The model's own instruction for a short query against longer passages.
+        const vector = await embedder.embed(`Represent this sentence for searching relevant passages: ${q}`);
+        if (live) setSimilar(similarTo(tree, vector, vectors, { skip: words }));
+      } catch {
+        meaning.current.ready = null;
+      }
+    }, 300);
+    return () => {
+      live = false;
+      clearTimeout(t);
+    };
+  }, [tree, panelMode, query, projectId, words]);
   const matches = useMemo(() => {
     if (!tree || !listing) return [];
-    if (panelMode === 'find') return search(tree, query, Infinity);
+    if (panelMode === 'find') return [...words, ...similar];
     const list = tree.list.filter((n) => lens.matches(n));
     return (lens.sort ? list.sort(lens.sort) : list).map((node) => ({ node }));
-  }, [tree, listing, panelMode, query, lens]);
+  }, [tree, listing, panelMode, words, similar, lens]);
   const found = useMemo(() => {
     if (!listing) return null;
     return findList(matches, chosen, inView);
