@@ -228,3 +228,17 @@ test('ADOPT-21 a person\'s own change shows as with an agent, not as a decision,
   for (const b of ['Revert…', 'Cancel', 'Done']) assert.match(writing, new RegExp(`>(<svg[^]*?</svg> )?${b}<`), b);
   assert.match(await show({ writing: true }), /Ken<!-- --> is still writing|Ken is still writing/, 'others see it is still being written');
 });
+
+test('LIVE-17 the others with an item open show by name in its head, each in their own colour, never the page itself', async () => {
+  const { renderToStaticMarkup } = await import('react-dom/server');
+  const { createElement: h } = await import('react');
+  const { HereToo, colourOf } = await import('../src/components/Panel.jsx');
+  const presence = { you: 'me', here: [{ id: 'me', name: 'Ken', item: 'issue-572' }, { id: 's1', name: 'SamJ', item: 'issue-572' }, { id: 's2', name: 'Ada', item: 'issue-13' }] };
+  const html = renderToStaticMarkup(h(HereToo, { presence, itemKey: 'issue-572' }));
+  assert.match(html, /Also here/);
+  assert.match(html, />SamJ</);
+  assert.doesNotMatch(html, />Ken<|>Ada</, 'not the page itself, nor someone on another item');
+  assert.ok(html.includes(colourOf('SamJ')), 'in their colour');
+  assert.equal(colourOf('SamJ'), colourOf('SamJ'));
+  assert.equal(renderToStaticMarkup(h(HereToo, { presence: { you: 'me', here: [presence.here[0]] }, itemKey: 'issue-572' })), '', 'nothing when it is only you');
+});

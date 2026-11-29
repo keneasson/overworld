@@ -5,6 +5,7 @@ import { CHILD_KIND, KIND_LABEL, LINK_LABEL, STATUS_LABEL } from '@shared/schema
 import { HEALTH_COLOR, HEALTH_LABEL, pathOf } from '../model/tree.js';
 import { Icon } from './Icon.jsx';
 import { fogReason } from '../map/fog.js';
+import { othersOn } from '../live.js';
 import { OTHER_CHANGES, TITLE_CHANGE, changeKeys, compareItems, editableOf, issueOf, itemKeyOf, reshapeIssue, reviewOf, splitNote } from '@shared/issue-shape.js';
 import { isEditable, isMapped } from '../editor/items.js';
 import { Composer, Thread, useAskName } from '../editor/Annotate.jsx';
@@ -64,6 +65,27 @@ export function SyncBadge({ node, compact = false }) {
       {b.label}
     </span>
   ) : null;
+}
+
+// A person's colour, the same in every tab for the same name, so the head (and later their caret) is recognisably theirs.
+const HUES = [210, 340, 140, 30, 270, 180, 0, 90];
+export const colourOf = (name) => `hsl(${HUES[[...String(name)].reduce((h, c) => (h * 31 + c.charCodeAt(0)) >>> 0, 7) % HUES.length]} 65% 42%)`;
+
+/** Who else has this item open (#572 LIVE-17), each by name in their own colour. Nothing when it's only you. */
+export function HereToo({ presence, itemKey }) {
+  const others = othersOn(presence, itemKey);
+  if (!others.length) return null;
+  const names = [...new Map(others.map((p) => [p.name, p])).values()];
+  return (
+    <div className="here-too" aria-label="Also here">
+      <span className="here-label">Also here</span>
+      {names.map((p) => (
+        <span key={p.id} className="here-person" style={{ '--who': colourOf(p.name) }} title={`${p.name} has this item open`}>
+          {p.name}
+        </span>
+      ))}
+    </div>
+  );
 }
 
 export function KindBadge({ kind }) {
@@ -1147,7 +1169,7 @@ function CopyPrompt({ text }) {
   );
 }
 
-export function Details({ node, atBehaviour = null, tree, lens, comments = [], editing, builds = null, claims = [], review = null, box = null, onNextReview = null, onBuild = null, onBuildPrompt = null, commenting = false, commentControl = null, back = null, proof = NO_PROOF, lit = null, onDirections = () => {}, onPick, onFly, onAdd, onPatch, onDelete, onClose, onCopyLink, onDocFocus }) {
+export function Details({ node, presence = null, atBehaviour = null, tree, lens, comments = [], editing, builds = null, claims = [], review = null, box = null, onNextReview = null, onBuild = null, onBuildPrompt = null, commenting = false, commentControl = null, back = null, proof = NO_PROOF, lit = null, onDirections = () => {}, onPick, onFly, onAdd, onPatch, onDelete, onClose, onCopyLink, onDocFocus }) {
   const [confirmDelete, setConfirmDelete] = useState(false);
   const docRef = useRef(null);
   const rootRef = useRef(null);
@@ -1282,6 +1304,7 @@ export function Details({ node, atBehaviour = null, tree, lens, comments = [], e
         )}
         <SyncBadge node={node} />
       </div>
+      <HereToo presence={presence} itemKey={key} />
 
       <BuildBar node={node} atBehaviour={atBehaviour} builds={builds} claims={claims} onBuild={onBuild} onBuildPrompt={onBuildPrompt} />
       <WasteBar node={node} tree={tree} editing={editing} />

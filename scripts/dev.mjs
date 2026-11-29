@@ -9,8 +9,21 @@ import { createStores } from '../api/stores/index.mjs';
 import { createSync } from '../api/sync.mjs';
 import { readGitHubApp } from './local-config.mjs';
 import { allowedLogins } from '../api/aws.mjs';
+import { createLive } from '../api/live.mjs';
+import { WebSocketServer } from 'ws';
 
-const model = await createModel({ DATA_FILE: process.env.DATA_FILE ?? '.data/table.json' });
+// The live connection (#572 LIVE-16): here a WebSocket server on the same port, at /live, standing in for API Gateway.
+const sockets = new Map();
+let live = null;
+const model = await createModel({ DATA_FILE: process.env.DATA_FILE ?? '.data/table.json' }, { onBeat: (pid, pulse) => live?.notify(pid, pulse) });
+live = createLive({
+  model,
+  send: async (connId, message) => {
+    const ws = sockets.get(connId);
+    if (!ws || ws.readyState !== ws.OPEN) throw Object.assign(new Error('Connection closed'), { gone: true });
+    ws.send(JSON.stringify(message));
+  },
+});
 
 // Sync writes to real GitHub issues, so it is off locally unless asked for: SYNC=1 npm run dev.
 // There's no stream or scheduler here: a save drains straight away, and retries are timers.
@@ -22,7 +35,7 @@ const drainSoon = (pid) => sync.drain(pid).catch((err) => console.error(`sync ${
 // Sign-in (#52) can't reach Cognito or GitHub from here. SIGN_IN=stub stands both in, so the screens can be tried: signing in
 // skips GitHub's page and signs in as SIGN_IN_AS (a GitHub login, 'octocat' by default), who is let in.
 const signIn = process.env.SIGN_IN === 'stub' ? await stubSignIn(model, process.env.SIGN_IN_AS ?? 'octocat') : {};
-const api = createApi({ model, accessKey: process.env.ACCESS_KEY ?? '', sync, stores, onSaved: sync && drainSoon, ...signIn });
+const api = createApi({ model, accessKey: process.env.ACCESS_KEY ?? '', sync, stores, onSaved: sync && drainSoon, liveUrl: `ws://localhost:${process.env.PORT ?? 5173}/live`, ...signIn });
 
 async function stubSignIn(model, login) {
   const { createAuth } = await import('free-tier-auth');
@@ -89,4 +102,18 @@ const server = await createServer({
   ],
 });
 await server.listen();
+// Only /live is ours: Vite's own hot-reload socket shares the port.
+const wss = new WebSocketServer({ noServer: true });
+let nextConn = 0;
+server.httpServer.on('upgrade', async (req, socket, head) => {
+  const url = new URL(req.url, 'http://localhost');
+  if (url.pathname !== '/live') return;
+  const connId = `local-${++nextConn}`;
+  if ((await live.connect(connId, Object.fromEntries(url.searchParams))).status !== 200) return socket.destroy();
+  wss.handleUpgrade(req, socket, head, (ws) => {
+    sockets.set(connId, ws);
+    ws.on('message', (data) => live.message(connId, String(data)).catch((err) => console.error('live:', err)));
+    ws.on('close', () => (sockets.delete(connId), live.disconnect(connId).catch((err) => console.error('live:', err))));
+  });
+});
 server.printUrls();

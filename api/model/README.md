@@ -43,6 +43,9 @@ model.
 | Photo part (its bytes) | `PROJECT#<id>` | `IMGPART#<photoId>#<version>#<n>` | | |
 | Behaviour counter (#13 ADOPT-11) | `PROJECT#<id>` | `COUNTER#<prefix>` | | |
 | Pulse (#13 ADOPT-23) | `PROJECT#<id>` | `LIVE#PULSE` | | |
+| Live ticket (#572 LIVE-16), a minute | `TICKET#<sha256 of the ticket>` | `TICKET` | | |
+| Live connection, by its id | `SOCKET#<connId>` | `SOCKET` | | |
+| Live connection, in its project | `PROJECT#<id>` | `CONN#<connId>` | | |
 | Upload link | `UPLOAD#<sha256 of the link>` | `UPLOAD` | | |
 | Sign-in record (#52) | `SIGNIN#<kind>` | the rest of its name, e.g. `<session hash>` | | |
 
@@ -96,6 +99,10 @@ agents' tokens first. The token itself is never stored.
 | Ask, answer, hand over or apply one | `questions.get` / `put` | GetItem, PutItem |
 | What is addressed to agents (`@Claude`), on every agent call | `inbox.list(projectId)` | Query `begins_with(SK, INBOX#)` |
 | Address an annotation to agents, hand it to one, or clear it once one replies | `inbox.put` / `delete` | PutItem, DeleteItem |
+| A one-time pass to open a live connection, and using it (#572 LIVE-16) | `live.ticket(projectId, who)`, `live.redeem(ticket)` | PutItem with TTL; GetItem, DeleteItem |
+| A live connection opens, looks at an item, closes | `live.open`, `live.look`, `live.close` | BatchWriteItem both rows; GetItem, PutItem; BatchWriteItem deletes |
+| Which project a connection is on | `live.projectOf(connId)` | GetItem `SOCKET#<connId>` |
+| Everyone connected to a project, to tell of a change or who is here (LIVE-16, LIVE-17) | `live.list(projectId)` | Query `begins_with(SK, CONN#)` |
 | Has a one-off thing happened? | `flags.has(name)`, `flags.set(name)` | GetItem, PutItem |
 | A project's summary, without its map | `projects.get(id)` | GetItem |
 | One node (an issue's is `issue-<number>`) | `nodes.get(projectId, id)` | GetItem |
