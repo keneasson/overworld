@@ -101,6 +101,11 @@ Resources:
               - cognito-idp:RevokeToken
               - cognito-idp:DescribeUserPoolClient
             Resource: [!Sub 'arn:aws:cognito-idp:${AWS::Region}:${AWS::AccountId}:userpool/*']
+          # Live documents (#572): the function pushes each edit and caret to the other people with the item open.
+          # A WebSocket API's id is random, so this is per account and region.
+          - Effect: Allow
+            Action: 'execute-api:ManageConnections'
+            Resource: [!Sub 'arn:aws:execute-api:${AWS::Region}:${AWS::AccountId}:*/*/POST/@connections/*', !Sub 'arn:aws:execute-api:${AWS::Region}:${AWS::AccountId}:*/*/DELETE/@connections/*', !Sub 'arn:aws:execute-api:${AWS::Region}:${AWS::AccountId}:*/*/GET/@connections/*']
 
   DeployRole:
     Type: AWS::IAM::Role
@@ -194,6 +199,25 @@ Resources:
               - Effect: Allow
                 Action: ['cognito-idp:UpdateUserPool', 'cognito-idp:DescribeUserPool', 'cognito-idp:DeleteUserPool', 'cognito-idp:CreateUserPoolClient', 'cognito-idp:UpdateUserPoolClient', 'cognito-idp:DescribeUserPoolClient', 'cognito-idp:DeleteUserPoolClient', 'cognito-idp:GetUserPoolMfaConfig', 'cognito-idp:SetUserPoolMfaConfig']
                 Resource: [!Sub 'arn:aws:cognito-idp:${AWS::Region}:${AWS::AccountId}:userpool/*']
+              # Live documents (#572): the stack's WebSocket API. Only an API named projectmap* can be made, renamed or deleted;
+              # its routes, integrations and stages carry no name to scope by, so those are per account and region.
+              - Effect: Allow
+                Action: 'apigateway:POST'
+                Resource: [!Sub 'arn:aws:apigateway:${AWS::Region}::/apis']
+                Condition: { StringLike: { apigateway:Request/ApiName: 'projectmap*' } }
+              - Effect: Allow
+                Action: ['apigateway:PATCH', 'apigateway:PUT', 'apigateway:DELETE']
+                Resource: [!Sub 'arn:aws:apigateway:${AWS::Region}::/apis/*']
+                Condition: { StringLikeIfExists: { apigateway:Resource/ApiName: 'projectmap*', apigateway:Request/ApiName: 'projectmap*' } }
+              - Effect: Allow
+                Action: 'apigateway:POST'
+                Resource: [!Sub 'arn:aws:apigateway:${AWS::Region}::/apis/*']
+              - Effect: Allow
+                Action: 'apigateway:GET'
+                Resource: [!Sub 'arn:aws:apigateway:${AWS::Region}::/apis', !Sub 'arn:aws:apigateway:${AWS::Region}::/apis/*']
+              - Effect: Allow
+                Action: ['apigateway:GET', 'apigateway:POST', 'apigateway:PUT', 'apigateway:DELETE', 'apigateway:TagResource', 'apigateway:UntagResource']
+                Resource: [!Sub 'arn:aws:apigateway:${AWS::Region}::/tags/*']
               - Effect: Allow
                 Action: ['s3:PutObject', 's3:GetObject']
                 Resource: [!Sub '${ArtifactBucket.Arn}/*']
