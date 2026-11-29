@@ -215,9 +215,13 @@ Resources:
               - Effect: Allow
                 Action: 'apigateway:GET'
                 Resource: [!Sub 'arn:aws:apigateway:${AWS::Region}::/apis', !Sub 'arn:aws:apigateway:${AWS::Region}::/apis/*']
+              # The deploy tags every resource with the stack's tags, the API's stage included, and tagging asks on the resource itself.
               - Effect: Allow
                 Action: ['apigateway:GET', 'apigateway:POST', 'apigateway:PUT', 'apigateway:DELETE', 'apigateway:TagResource', 'apigateway:UntagResource']
                 Resource: [!Sub 'arn:aws:apigateway:${AWS::Region}::/tags/*']
+              - Effect: Allow
+                Action: ['apigateway:TagResource', 'apigateway:UntagResource']
+                Resource: [!Sub 'arn:aws:apigateway:${AWS::Region}::/apis', !Sub 'arn:aws:apigateway:${AWS::Region}::/apis/*']
               - Effect: Allow
                 Action: ['s3:PutObject', 's3:GetObject']
                 Resource: [!Sub '${ArtifactBucket.Arn}/*']

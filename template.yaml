@@ -216,7 +216,6 @@ Resources:
       AutoDeploy: true
       # A page sends only when it opens an item or keeps the connection up, so these are generous and still cap a runaway.
       DefaultRouteSettings: { ThrottlingBurstLimit: 50, ThrottlingRateLimit: 20 }
-      # No tags: tagging a stage is its own permission (apigateway:TagResource on the stage), which CI's role doesn't have. The API is tagged.
 
   LivePermission:
     Type: AWS::Lambda::Permission
