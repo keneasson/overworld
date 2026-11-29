@@ -23,6 +23,11 @@ function Row({ m, live, active, sub, onPick }) {
           <span className="row-title">{behaviour ? `${behaviour.id} ${behaviour.words}` : node.title}</span>
           <span className="row-sub">{sub}</span>
         </span>
+        {m.similar && (
+          <span className="tag match-similar" title="Close in meaning to the words searched, though it may not use them">
+            Similar
+          </span>
+        )}
         {markers.length > 0 && (
           <span className="match-markers">
             {markers.map((mk) => (
