@@ -81,3 +81,24 @@ export function allowedLogins(list = '') {
   const logins = new Set(String(list ?? '').split(/[\s,]+/).map((l) => l.trim().toLowerCase()).filter(Boolean));
   return (person) => Boolean(person?.profile?.login && logins.has(String(person.profile.login).toLowerCase()));
 }
+
+/**
+ * Sending to live connections (#572 LIVE-16) through API Gateway's management API, at LIVE_ENDPOINT. Null when the stack has no
+ * live connection. A connection that has closed throws with `gone: true`.
+ */
+export function liveSender(env = process.env) {
+  if (!env.LIVE_ENDPOINT) return null;
+  const client = once(async () => {
+    const { ApiGatewayManagementApiClient } = await import('@aws-sdk/client-apigatewaymanagementapi');
+    return new ApiGatewayManagementApiClient({ endpoint: env.LIVE_ENDPOINT });
+  });
+  return async (connId, message) => {
+    const { PostToConnectionCommand } = await import('@aws-sdk/client-apigatewaymanagementapi');
+    try {
+      await (await client()).send(new PostToConnectionCommand({ ConnectionId: connId, Data: Buffer.from(JSON.stringify(message)) }));
+    } catch (err) {
+      if (err?.name === 'GoneException' || err?.$metadata?.httpStatusCode === 410) throw Object.assign(new Error('Connection closed'), { gone: true });
+      throw err;
+    }
+  };
+}

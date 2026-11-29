@@ -52,7 +52,7 @@ const digest = (s) => createHash('sha256').update(String(s)).digest();
  *   the access key is left for scripts (AUTH-08)
  * @param {(person: object) => boolean} [o.mayEnter] who of those signed in may reach the app, until the store decides it (#56)
  */
-export function createApi({ model, accessKey = '', fetchImpl = fetch, log = console, sync = null, stores = createStores({ fetchImpl }), webhookSecret = null, onSaved = null, clock = Date.now, agentCallsPerMinute, auth = null, mayEnter = () => false }) {
+export function createApi({ model, accessKey = '', fetchImpl = fetch, log = console, sync = null, stores = createStores({ fetchImpl }), webhookSecret = null, onSaved = null, clock = Date.now, agentCallsPerMinute, auth = null, mayEnter = () => false, liveUrl = null }) {
   const expected = accessKey ? digest(accessKey) : null;
   const agents = createAgents({ model, clock, callsPerMinute: agentCallsPerMinute });
 
@@ -493,6 +493,19 @@ export function createApi({ model, accessKey = '', fetchImpl = fetch, log = cons
     ],
 
     // ---- Changesets: edits to several items of an area, accepted or discarded together ----
+
+    // A one-time ticket to open the project's live connection (#572 LIVE-16), which hears of every change at once. A browser
+    // can't set headers on a WebSocket, so the page asks here, signed in as it is for every call, and opens it with this.
+    [
+      'POST',
+      /^\/api\/projects\/([\w-]+)\/live\/ticket$/,
+      async ({ params: [pid], body, person }) => {
+        await loadProjectHead(pid);
+        if (!liveUrl) return { ticket: null, url: null };
+        const name = person ? nameOf(person) : text(body?.name ?? '', 80, 'name').trim() || 'Someone';
+        return { ticket: await model.live.ticket(pid, { name, kind: 'person' }), url: liveUrl };
+      },
+    ],
 
     // Where the project's pulse is (#13 ADOPT-23): an open page reads it every second or two and reloads when it moves.
     ['GET', /^\/api\/projects\/([\w-]+)\/pulse$/, async ({ params: [pid] }) => ({ pulse: await model.pulse.get(pid) })],

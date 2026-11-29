@@ -33,6 +33,9 @@
 //   Photo part PROJECT#<id>   IMGPART#<photoId>#<version>#<n>  a piece of a screenshot's bytes, each well inside an item's size limit
 //   Counter   PROJECT#<id>    COUNTER#<prefix>   the last behaviour number given in an area, e.g. ADOPT (#13 ADOPT-11)
 //   Pulse     PROJECT#<id>    LIVE#PULSE         moves on with every change people see, so open pages reload (#13 ADOPT-23)
+//   Ticket    TICKET#<sha256>  TICKET            a one-time pass to open a live connection, for a minute (#572 LIVE-16)
+//   Socket    SOCKET#<connId>  SOCKET            which project a live connection is on, until it closes (LIVE-16)
+//   Connection PROJECT#<id>   CONN#<connId>      a live connection: who it is and the item they have open (LIVE-16, LIVE-17)
 //   Upload    UPLOAD#<sha256>  UPLOAD             a one-time link an agent sends a screenshot's bytes to, for 15 minutes (SHOT-04)
 //
 // A project and its nodes share a partition (an item collection): one query reads a
@@ -45,7 +48,7 @@
 // so it lists projects, most recently updated first; and so do nodes that are unsaved, saving, in conflict
 // or failed, so a save or a refresh finds them without reading the map. Agents' records (AGENT#, BUILD#, CLAIM#, HANDOFF#,
 // FACT#, ACTION#, KEY#, LIMIT#) sort before NODE# too, and actions carry GSI1 keys so one agent's work lists alone.
-// Requests and limits carry `expiresAt`, the table's TTL, so they clean themselves up. A token sits outside the
+// Requests, limits, tickets and live connections carry `expiresAt`, the table's TTL, so they clean themselves up. A token sits outside the
 // partition, so a call finds its agent in one read; deleting a project deletes its agents' tokens first.
 
 export const ALL_PROJECTS = 'PROJECTS';
@@ -100,6 +103,10 @@ export const keys = {
   photoPart: (projectId, { id, version }, n) => ({ PK: projectPartition(projectId), SK: `IMGPART#${id}#${String(version).padStart(4, '0')}#${String(n).padStart(3, '0')}` }),
   photoPartsOf: (projectId, { id, version }) => ({ pk: projectPartition(projectId), skBeginsWith: `IMGPART#${id}#${String(version).padStart(4, '0')}#` }),
   upload: (hash) => ({ PK: `UPLOAD#${hash}`, SK: 'UPLOAD' }),
+  ticket: (hash) => ({ PK: `TICKET#${hash}`, SK: 'TICKET' }),
+  socket: (connId) => ({ PK: `SOCKET#${connId}`, SK: 'SOCKET' }),
+  connection: (projectId, connId) => ({ PK: projectPartition(projectId), SK: `CONN#${connId}` }),
+  connectionsOf: (projectId) => ({ pk: projectPartition(projectId), skBeginsWith: 'CONN#' }),
   pulse: (projectId) => ({ PK: projectPartition(projectId), SK: 'LIVE#PULSE' }),
   counter: (projectId, prefix) => ({ PK: projectPartition(projectId), SK: `COUNTER#${prefix}` }),
   coverage: (projectId) => ({ PK: projectPartition(projectId), SK: 'COVERAGE' }),

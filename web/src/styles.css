@@ -3444,3 +3444,22 @@ button.danger.armed {
 .your-change { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; padding: 6px 10px; margin: 6px 0; border-radius: 8px; border: 1px dashed var(--accent, #2f6fde); }
 .your-change .turn-note { margin: 0; }
 .your-change .edit-actions { gap: 6px; }
+
+/* Who else has the item open (#572 LIVE-17). */
+.here-too {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  margin: 2px 0 6px;
+  font-size: 12px;
+}
+.here-label {
+  opacity: 0.7;
+}
+.here-person {
+  padding: 1px 8px;
+  border-radius: 999px;
+  color: #fff;
+  background: var(--who);
+}

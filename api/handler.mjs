@@ -2,11 +2,13 @@
 //   a Function URL request   /api/* goes to the JSON API; everything else is the built web app
 //   the table's stream       a newly saved item (the outbox) wakes the worker for its project
 //   a schedule               { overworld: 'drain', projectId } for a retry, { overworld: 'reconcile' } nightly
+//   a live connection        API Gateway's WebSocket $connect, $disconnect and messages (#572 LIVE-16)
 
 import { createApi } from './app.mjs';
 import { createModel } from './model/index.mjs';
 import { serveStatic, SECURITY_HEADERS } from './static.mjs';
-import { awsSignIn, awsSync } from './aws.mjs';
+import { awsSignIn, awsSync, liveSender } from './aws.mjs';
+import { createLive } from './live.mjs';
 import { createAuth } from 'free-tier-auth';
 import { cognitoClient } from 'free-tier-auth/aws';
 import { githubApp } from './stores/github/app.mjs';
@@ -34,20 +36,35 @@ function lazyAuth(model) {
 
 async function getApp() {
   ready ??= (async () => {
-    const model = await createModel();
+    // Every move of a project's pulse is told to the pages open on it (LIVE-16), through the live connection once it exists.
+    let live = null;
+    const model = await createModel(process.env, { onBeat: (pid, pulse) => live?.notify(pid, pulse) });
+    const send = liveSender();
+    live = send ? createLive({ model, send }) : null;
     const aws = awsSync();
     const stores = createStores({ githubApp: aws.enabled ? githubApp(aws.app) : null });
     const sync = aws.enabled ? createSync({ model, stores, schedule: aws.schedule }) : null;
-    const api = createApi({ model, accessKey: process.env.ACCESS_KEY ?? '', sync, stores, webhookSecret: sync && aws.webhookSecret, ...lazyAuth(model) });
-    return { api, sync, aws };
+    const api = createApi({ model, accessKey: process.env.ACCESS_KEY ?? '', sync, stores, webhookSecret: sync && aws.webhookSecret, liveUrl: live && process.env.LIVE_URL, ...lazyAuth(model) });
+    return { api, sync, aws, live };
   })();
   return ready;
 }
 
 export async function handler(event, context) {
   domain ??= event.requestContext?.domainName ?? null;
-  const { api, sync, aws } = await getApp();
+  const { api, sync, aws, live } = await getApp();
   aws.seenFunction(context?.invokedFunctionArn);
+
+  // A live connection: API Gateway asks to open it, says it closed, or passes on a message from the page.
+  const ws = event.requestContext?.eventType && event.requestContext?.connectionId ? event.requestContext : null;
+  if (ws) {
+    if (!live) return { statusCode: 404 };
+    const connId = ws.connectionId;
+    if (ws.eventType === 'CONNECT') return { statusCode: (await live.connect(connId, event.queryStringParameters ?? {})).status };
+    if (ws.eventType === 'DISCONNECT') return (await live.disconnect(connId), { statusCode: 200 });
+    const text = event.isBase64Encoded ? Buffer.from(event.body ?? '', 'base64').toString('utf8') : (event.body ?? '');
+    return { statusCode: (await live.message(connId, text)).status };
+  }
 
   if (Array.isArray(event.Records)) {
     // Stream records arrive in order per project. Drain each project once; a failure here is retried by the stream, then dead-lettered.

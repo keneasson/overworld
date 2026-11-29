@@ -12,6 +12,7 @@ import { Details, ReviewList } from './components/Panel.jsx';
 import { Matches } from './components/Matches.jsx';
 import { Report } from './components/Report.jsx';
 import { search } from './model/search.js';
+import { openLive } from './live.js';
 import { findList } from './model/find.js';
 import { useItemEditing } from './editor/useItemEditing.js';
 import { isMapped } from './editor/items.js';
@@ -62,8 +63,10 @@ function useMedia(query) {
 // A newer deploy is noticed when the app comes back to the foreground, and every few minutes (SHIP-12): on a phone
 // the map takes every touch, so pull-to-refresh can't, and an app opened from the home screen has no reload button.
 const VERSION_CHECK_MS = 5 * 60_000;
-// How often an open page looks at its project's pulse (#13 ADOPT-23): a change elsewhere shows within about this long.
+// How often an open page looks at its project's pulse (#13 ADOPT-23): a change elsewhere shows within about this long. While
+// the live connection is up it hears of each change at once (#572 LIVE-16), and looks only now and then, in case one was missed.
 const LIVE_MS = 1500;
+const LIVE_UP_MS = 30_000;
 const NO_COVERAGE = { report: null, code: null };
 const NO_BUILDS = { requests: [], buildable: {}, missing: {}, notes: [] };
 function useNewVersion() {
@@ -676,15 +679,22 @@ export function App() {
   // above stay as a fallback.
   const onPulse = useRef({});
   onPulse.current = { reloadRefinements, reloadNotes, loadBuilds, selectedKey };
+  const [presence, setPresence] = useState({ you: null, here: [] });
+  const liveConn = useRef(null);
+  const liveName = useRef('');
+  liveName.current = editing.name;
   useEffect(() => {
     if (!projectId) return undefined;
     const pid = projectId;
-    let last, busy = false, stopped = false;
-    const beat = async () => {
-      if (busy || stopped || document.visibilityState !== 'visible') return;
+    let last, busy = false, stopped = false, again = false, up = false, t = null;
+    // A pushed pulse (LIVE-16) needs no read; one arriving while a reload runs is caught up once it ends.
+    const beat = async (pushed) => {
+      if (stopped) return;
+      if (busy) return void (again = again || Boolean(pushed));
+      if (!pushed && document.visibilityState !== 'visible') return;
       busy = true;
       try {
-        const { pulse } = await api.pulse(pid);
+        const pulse = pushed ?? (await api.pulse(pid)).pulse;
         const v = pulse?.v ?? null;
         const moved = last !== undefined && v !== last;
         last = v;
@@ -701,17 +711,43 @@ export function App() {
         // The next beat tries again; the slower polls cover a longer outage.
       } finally {
         busy = false;
+        if (again) {
+          again = false;
+          beat();
+        }
       }
     };
+    const every = () => {
+      clearInterval(t);
+      t = setInterval(beat, up ? LIVE_UP_MS : LIVE_MS);
+    };
+    const look = () => beat();
     beat();
-    const t = setInterval(beat, LIVE_MS);
-    document.addEventListener('visibilitychange', beat);
+    every();
+    document.addEventListener('visibilitychange', look);
+    liveConn.current = openLive({
+      projectId: pid,
+      name: () => liveName.current,
+      onPulse: (pulse) => beat(pulse),
+      onPresence: setPresence,
+      onState: (now) => {
+        up = now;
+        every();
+        if (now) beat(); // anything missed while it was down
+      },
+    });
+    liveConn.current.look(onPulse.current.selectedKey ?? null);
     return () => {
       stopped = true;
       clearInterval(t);
-      document.removeEventListener('visibilitychange', beat);
+      document.removeEventListener('visibilitychange', look);
+      liveConn.current?.close();
+      liveConn.current = null;
+      setPresence({ you: null, here: [] });
     };
   }, [projectId]);
+  // Who else has the open item open (LIVE-17): the connection says which item this page has open.
+  useEffect(() => liveConn.current?.look(selectedKey ?? null), [selectedKey, projectId]);
 
   // The panel's expand handle (EDIT-10): drag to any width, or click to switch between narrow and wide.
   const setWidth = (w) => {
@@ -961,6 +997,7 @@ export function App() {
                 <Details
                   key={selected.id}
                   node={selected}
+                  presence={presence}
                   atBehaviour={atBehaviour}
                   tree={tree}
                   lens={lens}

@@ -111,6 +111,9 @@ Resources:
           SIGN_IN_SSM_PREFIX: !Sub /${AWS::StackName}/sign-in
           SIGN_IN_ALLOWED: !Ref SignInAllowed
           SIGN_IN_BASE_URL: !Ref SignInBaseUrl
+          # The live connection (#572 LIVE-16): where pages open it, and where this function sends to it.
+          LIVE_URL: !Sub wss://${LiveApi}.execute-api.${AWS::Region}.amazonaws.com/live
+          LIVE_ENDPOINT: !Sub https://${LiveApi}.execute-api.${AWS::Region}.amazonaws.com/live
       Policies:
         - DynamoDBCrudPolicy:
             TableName: !Ref Table
@@ -123,6 +126,11 @@ Resources:
             - Effect: Allow
               Action: [cognito-idp:AdminCreateUser, cognito-idp:AdminSetUserPassword, cognito-idp:AdminInitiateAuth, cognito-idp:AdminRespondToAuthChallenge, cognito-idp:RevokeToken, cognito-idp:DescribeUserPoolClient]
               Resource: !If [HasSignIn, !GetAtt SignInPool.Arn, !Sub 'arn:aws:cognito-idp:${AWS::Region}:${AWS::AccountId}:userpool/none']
+        - Statement:
+            # Tell the pages on the live connection of each change (LIVE-16), and close connections found gone.
+            - Effect: Allow
+              Action: execute-api:ManageConnections
+              Resource: !Sub arn:aws:execute-api:${AWS::Region}:${AWS::AccountId}:${LiveApi}/live/*/@connections/*
         - Statement:
             # One-off retry schedules for this stack's sync, which delete themselves after running.
             - Effect: Allow
@@ -161,6 +169,62 @@ Resources:
       Tags:
         app: projectmap
         stage: !Ref Stage
+
+  # The live connection (#572): API Gateway holds each open page's WebSocket and calls the function only when something
+  # happens, so it costs nothing while nobody is connected (#6 LIVE-04). The page opens it with a one-time ticket from the API.
+  LiveApi:
+    Type: AWS::ApiGatewayV2::Api
+    Properties:
+      Name: !Sub ${AWS::StackName}-live
+      ProtocolType: WEBSOCKET
+      RouteSelectionExpression: $request.body.action
+      Tags: { app: projectmap }
+
+  LiveIntegration:
+    Type: AWS::ApiGatewayV2::Integration
+    Properties:
+      ApiId: !Ref LiveApi
+      IntegrationType: AWS_PROXY
+      IntegrationUri: !Sub arn:aws:apigateway:${AWS::Region}:lambda:path/2015-03-31/functions/${AppFunction.Arn}/invocations
+
+  LiveConnect:
+    Type: AWS::ApiGatewayV2::Route
+    Properties:
+      ApiId: !Ref LiveApi
+      RouteKey: $connect
+      Target: !Sub integrations/${LiveIntegration}
+
+  LiveDisconnect:
+    Type: AWS::ApiGatewayV2::Route
+    Properties:
+      ApiId: !Ref LiveApi
+      RouteKey: $disconnect
+      Target: !Sub integrations/${LiveIntegration}
+
+  LiveMessage:
+    Type: AWS::ApiGatewayV2::Route
+    Properties:
+      ApiId: !Ref LiveApi
+      RouteKey: $default
+      Target: !Sub integrations/${LiveIntegration}
+
+  LiveStage:
+    Type: AWS::ApiGatewayV2::Stage
+    Properties:
+      ApiId: !Ref LiveApi
+      StageName: live
+      AutoDeploy: true
+      # A page sends only when it opens an item or keeps the connection up, so these are generous and still cap a runaway.
+      DefaultRouteSettings: { ThrottlingBurstLimit: 50, ThrottlingRateLimit: 20 }
+      Tags: { app: projectmap }
+
+  LivePermission:
+    Type: AWS::Lambda::Permission
+    Properties:
+      Action: lambda:InvokeFunction
+      FunctionName: !Ref AppFunction
+      Principal: apigateway.amazonaws.com
+      SourceArn: !Sub arn:aws:execute-api:${AWS::Region}:${AWS::AccountId}:${LiveApi}/*
 
   # Sign-in with GitHub (#52), from packages/free-tier-auth/template.yaml: a Lite-tier pool with no federated provider, so
   # GitHub people count as direct users, and the triggers that check the bridge's answer.

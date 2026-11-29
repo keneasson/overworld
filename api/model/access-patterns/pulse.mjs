@@ -31,7 +31,7 @@ export function pulse(table) {
 }
 
 /** The table, with every write people would see moving its project's pulse once. */
-export function pulsing(table) {
+export function pulsing(table, onBeat = null) {
   const beat = async (items, deletes = []) => {
     const moved = new Map();
     // A project deleted with this write has nothing left to pulse.
@@ -41,7 +41,14 @@ export function pulsing(table) {
       if (kind) moved.set(it.PK.slice('PROJECT#'.length), kind);
     }
     const at = new Date().toISOString();
-    await Promise.all([...moved].map(([pid, kind]) => table.put({ ...keys.pulse(pid), entity: 'pulse', at, kind, v: `${Date.now().toString(36)}.${Math.random().toString(36).slice(2, 8)}` })));
+    await Promise.all(
+      [...moved].map(async ([pid, kind]) => {
+        const v = `${Date.now().toString(36)}.${Math.random().toString(36).slice(2, 8)}`;
+        await table.put({ ...keys.pulse(pid), entity: 'pulse', at, kind, v });
+        // Telling open pages never fails the write that moved it.
+        await Promise.resolve(onBeat?.(pid, { v, at, kind })).catch(() => {});
+      }),
+    );
   };
   const after = (fn, itemsOf) =>
     async function (...args) {

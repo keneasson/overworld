@@ -21,6 +21,7 @@
     "destroy": "node scripts/destroy.mjs"
   },
   "dependencies": {
+    "@aws-sdk/client-apigatewaymanagementapi": "^3.1179.0",
     "@tiptap/extensions": "^3.33.0",
     "@tiptap/markdown": "^3.33.0",
     "@tiptap/pm": "^3.33.0",
@@ -41,6 +42,7 @@
     "@aws-sdk/lib-dynamodb": "^3.1161.0",
     "@vitejs/plugin-react": "^6.2.1",
     "esbuild": "^0.28.2",
-    "vite": "^8.3.5"
+    "vite": "^8.3.5",
+    "ws": "^8.23.1"
   }
 }
