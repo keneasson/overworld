@@ -1081,3 +1081,38 @@ test('ADOPT-20 a person\'s own edit goes to an agent when they say Refine, with 
   await rest('POST', `/api/projects/${pid}/changesets/${cs.id}/items/issue-11/refine`, {});
   assert.equal((await a.use('standup')).addressed_to_you.edits?.[0].refinement, cs.id, 'then it comes back to an agent');
 });
+
+test('LIFE-11 LIFE-12 LIFE-13 an archived item marked for deletion is read by no agent, its links and the mentions of it go, and naming it says when it goes', async () => {
+  const { agent, api, rest } = await setup();
+  const call = async (method, path, b) => api({ method, path, body: b, headers: { 'x-projectmap-key': 'k' } });
+  const pid = (await rest('POST', '/api/import/json', { nodes: [
+    { id: 'root', title: 'App', kind: 'project' },
+    issue(40, 'Old copy', { parentId: 'root', status: 'rejected', body: body({ behaviours: ['OLD-01 Given a copy, when retired, then it is gone.'] }) }),
+    issue(41, 'Editor', { parentId: 'root', body: `${body({ why: 'What was left is in #40, now folded in.', behaviours: ['ED-01 Given text, when typed, then it is kept.'] })}\n- [ ] #40\n`, links: [{ to: 'i40', type: 'relates' }] }),
+    issue(42, 'Live', { parentId: 'root', body: body({ behaviours: ['LV-01 Given a page, when open, then it is live.'] }) }),
+  ] })).project.id;
+  const { nodes } = await rest('GET', `/api/projects/${pid}`);
+  const id = (n) => nodes.find((x) => x.title.startsWith(`#${n} `)).id;
+
+  assert.equal((await call('POST', `/api/projects/${pid}/nodes/${id(42)}/delete`)).status, 409, 'only an archived item');
+  const { status, body: marked } = await call('POST', `/api/projects/${pid}/nodes/${id(40)}/delete`);
+  assert.equal(status, 200);
+  assert.match(marked.node.deleteAt, /^\d{4}-\d\d-\d\d/);
+  // LIFE-12: its links go at once; the mentions of it wait in one refinement, for a person to adopt.
+  assert.deepEqual(marked.updated.map((n) => [n.title, n.links]), [['#41 Editor', []]]);
+  assert.deepEqual(marked.changeset.items.map((it) => it.key), ['issue-41']);
+  const after = marked.changeset.items[0].after.markdown;
+  assert.doesNotMatch(after, /#40\b/);
+  assert.match(after, /What was left is in “Old copy”, now folded in\./, 'a sentence still reads');
+  assert.match(after, /ED-01 Given text/, 'nothing else changes');
+
+  // LIFE-11: no agent tool shows it, reads it or names it.
+  const a = await agent('Builder', pid);
+  assert.deepEqual((await a.use('zoom')).children.map((c) => c.title).sort(), ['#41 Editor', '#42 Live']);
+  // LIFE-13: named, it says when it goes.
+  assert.match((await a.refused('context', { issue: 'issue-40' })).error, /Old copy: To be deleted on \d{4}-\d\d-\d\d/);
+  assert.match((await a.refused('claim', { behaviours: ['OLD-01'] })).error, /To be deleted on/);
+  const link = await call('PATCH', `/api/projects/${pid}/nodes/${id(42)}`, { links: [{ to: id(40), type: 'relates' }] });
+  assert.equal(link.status, 409);
+  assert.match(link.body.error, /To be deleted on/);
+});

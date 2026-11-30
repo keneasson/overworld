@@ -7,6 +7,7 @@ import { chipLabel } from '../model/find.js';
 import { Icon } from './Icon.jsx';
 import { MapSymbol } from './Chrome.jsx';
 import { StatusDot } from './Panel.jsx';
+import { isMarked, toBeDeleted } from '@shared/forget.js';
 
 const SHOWN = 200;
 
@@ -23,6 +24,11 @@ function Row({ m, live, active, sub, onPick }) {
           <span className="row-title">{behaviour ? `${behaviour.id} ${behaviour.words}` : node.title}</span>
           <span className="row-sub">{sub}</span>
         </span>
+        {isMarked(node) && (
+          <span className="tag match-going" title="Marked for deletion: nothing reads it now">
+            {toBeDeleted(node)}
+          </span>
+        )}
         {m.similar && (
           <span className="tag match-similar" title="Close in meaning to the words searched, though it may not use them">
             Similar

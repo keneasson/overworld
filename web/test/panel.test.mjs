@@ -14,6 +14,7 @@ const tree = buildTree([
   { id: 't', parentId: 'e', kind: 'task', title: '#13 Follow a link', url: url(13), status: 'ready' },
   { id: 'n', parentId: 'e', kind: 'task', title: 'New task', status: 'idea', refinement: 'cs1' },
   { id: 'x', parentId: 'e', kind: 'task', title: '#15 Print the map', url: url(15), status: 'rejected' },
+  { id: 'z', parentId: 'e', kind: 'task', title: '#16 Old copy', url: url(16), status: 'rejected', deleteAt: '2026-12-06T10:00:00.000Z' },
   { id: 'q', parentId: 'e', kind: 'task', title: '#14 Pick a store', url: url(14), status: 'needs_decision', body: 'Part of #12\n\n## Why\n\nDrafts.\n\n## Open questions\n\n- Which store keeps the drafts, given #13?\n' },
 ]);
 const key = (n) => `issue-${n}`;
@@ -34,11 +35,11 @@ const editing = (more = {}) => ({
 });
 
 /** The panel as it opens on `id`, once the document editor has loaded. */
-async function panel(id, ed = editing()) {
+async function panel(id, ed = editing(), more = {}) {
   const { Details } = await import('../src/components/Panel.jsx');
   const noop = () => {};
   const { prelude } = await prerender(
-    h(Details, { node: tree.byId.get(id), tree, lens: LENSES[0], editing: ed, onPick: noop, onFly: noop, onAdd: noop, onPatch: noop, onDelete: noop, onClose: noop, onCopyLink: noop }),
+    h(Details, { node: tree.byId.get(id), tree, lens: LENSES[0], editing: ed, onPick: noop, onFly: noop, onAdd: noop, onPatch: noop, onDelete: noop, onClose: noop, onCopyLink: noop, ...more }),
   );
   let html = '';
   for await (const chunk of prelude) html += Buffer.from(chunk).toString();
@@ -250,4 +251,15 @@ test('LIVE-17 the others with an item open show by name in its head, each in the
   assert.ok(html.includes(colourOf('SamJ')), 'in their colour');
   assert.equal(colourOf('SamJ'), colourOf('SamJ'));
   assert.equal(renderToStaticMarkup(h(HereToo, { presence: { you: 'me', here: [presence.here[0]] }, itemKey: 'issue-572' })), '', 'nothing when it is only you');
+});
+
+test('LIFE-10 LIFE-13 an archived item offers Reopen and Mark for deletion; one marked says when it goes, with no Undo', async () => {
+  const on = { onReopen: () => {}, onMarkForDeletion: () => {} };
+  const archived = await panel('x', editing(), on);
+  assert.match(archived, />Reopen</);
+  assert.match(archived, />Mark for deletion</);
+  assert.doesNotMatch(archived, /Not ready to build/, 'nothing to build in it');
+  const going = await panel('z', editing(), on);
+  assert.match(going, /To be deleted on 2026-12-06/);
+  assert.doesNotMatch(going, />Reopen<|>Mark for deletion<|>Undo</, 'archiving was the fail-safe');
 });

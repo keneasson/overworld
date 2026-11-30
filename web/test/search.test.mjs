@@ -134,3 +134,15 @@ test('FIND-06 behaviours close in meaning to the words are listed after the word
   assert.deepEqual(similarTo(meant, query, vectors, { skip: words }).map((r) => r.behaviour.id), ['LIVE-06'], 'a word match is not listed again');
   assert.deepEqual(similarTo(meant, query, new Map()), [], 'without vectors, search is words alone');
 });
+
+test('LIFE-11 an item marked for deletion is never found by meaning, though its number still finds it', async () => {
+  const { similarTo } = await import('../src/model/search.js');
+  const meant = buildTree([
+    { id: 'root', parentId: null, title: 'Project', kind: 'project', status: 'planned' },
+    issue(572, 'One live document', spec(['LIVE-05'])),
+    { ...issue(150, 'Old copy', spec(['LIVE-06'])), status: 'rejected', deleteAt: '2026-12-06T10:00:00.000Z' },
+  ]);
+  const vectors = new Map([['issue-572:LIVE-05', [1, 0, 0]], ['issue-150:LIVE-06', [1, 0, 0]]]);
+  assert.deepEqual(similarTo(meant, [1, 0, 0], vectors).map((r) => r.behaviour.id), ['LIVE-05']);
+  assert.equal(search(meant, '#150')[0]?.node.title, '#150 Old copy', 'a person can still find it to copy its words');
+});

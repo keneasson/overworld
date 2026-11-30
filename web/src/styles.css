@@ -3042,7 +3042,8 @@ button.danger.armed {
   font-size: 12px;
   color: var(--muted);
 }
-.match-similar {
+.match-similar,
+.match-going {
   flex: none;
   align-self: center;
   font-size: 11px;
@@ -3469,4 +3470,13 @@ button.danger.armed {
   border-radius: 999px;
   color: #fff;
   background: var(--who);
+}
+.match-going {
+  color: var(--danger, #d93025);
+}
+.archived-bar .edit-actions {
+  margin-top: 6px;
+}
+.archived-bar span {
+  color: var(--muted);
 }

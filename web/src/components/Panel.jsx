@@ -24,6 +24,7 @@ import { provenSummary } from '../map/lenses.js';
 import { Photos } from './Photos.jsx';
 import { BUILD_FOG, buildOffer } from '../model/build.js';
 import { turnOf } from '@shared/turns.js';
+import { WAIT_DAYS, isMarked, toBeDeleted } from '@shared/forget.js';
 import { authorOf } from '../model/changesets.js';
 
 // Only where there is a page to sanitise for (not when the panel is read in a test).
@@ -818,6 +819,47 @@ function WasteBar({ node, tree, editing }) {
  * started (HANDOFF-07). A builder that stopped says why, or where its pull request is (HANDOFF-09). The server decides
  * what can be built, and only a person can ask.
  */
+/**
+ * An archived item (#641): read as it was left, with the two things left to do with it. Reopen brings it back (LIFE-10); marking
+ * it for deletion takes it out of everything that reads the map at once (LIFE-11) and Overworld forgets it in a week. Archiving
+ * was the fail-safe, so a mark has no Undo, and the item says when it goes (LIFE-13).
+ */
+function ArchivedBar({ node, busy = false, onReopen, onMarkForDeletion }) {
+  const [armed, setArmed] = useState(false);
+  if (isMarked(node)) {
+    return (
+      <div className="build-missing archived-bar" role="status">
+        <p>{toBeDeleted(node)}.</p>
+        <span>Nothing reads it now. Copy its words into a new issue if you still want them; reopening it on GitHub brings it back.</span>
+      </div>
+    );
+  }
+  return (
+    <div className="build-missing archived-bar" role="status">
+      <p>Archived: closed as not planned.</p>
+      <div className="edit-actions">
+        {onReopen && (
+          <button type="button" className="small" disabled={busy} onClick={() => onReopen(node)} title="Reopen its issue on GitHub: it comes back as an Idea">
+            Reopen
+          </button>
+        )}
+        {onMarkForDeletion && (
+          <button
+            type="button"
+            className={`small${armed ? ' armed' : ''}`}
+            disabled={busy}
+            onClick={() => (armed ? onMarkForDeletion(node) : setArmed(true))}
+            onBlur={() => setArmed(false)}
+            title={`Nothing reads it from now on, its links go, and Overworld forgets it in ${WAIT_DAYS} days. GitHub keeps the closed issue.`}
+          >
+            {armed ? `Delete in ${WAIT_DAYS} days?` : 'Mark for deletion'}
+          </button>
+        )}
+      </div>
+    </div>
+  );
+}
+
 function BuildBar({ node, atBehaviour, builds, claims = [], onBuild, onBuildPrompt }) {
   const [busy, setBusy] = useState(false);
   const [draft, setDraft] = useState(null); // { behaviours, built, prompt } while the prompt is being read
@@ -1081,7 +1123,7 @@ function CopyPrompt({ text }) {
   );
 }
 
-export function Details({ node, presence = null, atBehaviour = null, tree, lens, comments = [], editing, builds = null, claims = [], review = null, onNextReview = null, onBuild = null, onBuildPrompt = null, commenting = false, commentControl = null, back = null, proof = NO_PROOF, lit = null, onDirections = () => {}, onPick, onFly, onAdd, onPatch, onDelete, onClose, onCopyLink, onDocFocus }) {
+export function Details({ node, presence = null, atBehaviour = null, tree, lens, comments = [], editing, builds = null, claims = [], review = null, onNextReview = null, onBuild = null, onBuildPrompt = null, commenting = false, commentControl = null, back = null, proof = NO_PROOF, lit = null, onDirections = () => {}, onPick, onFly, onAdd, onPatch, onDelete, onClose, onCopyLink, onDocFocus, onReopen = null, onMarkForDeletion = null }) {
   const [confirmDelete, setConfirmDelete] = useState(false);
   const docRef = useRef(null);
   const rootRef = useRef(null);
@@ -1218,7 +1260,11 @@ export function Details({ node, presence = null, atBehaviour = null, tree, lens,
       </div>
       <HereToo presence={presence} itemKey={key} />
 
-      <BuildBar node={node} atBehaviour={atBehaviour} builds={builds} claims={claims} onBuild={onBuild} onBuildPrompt={onBuildPrompt} />
+      {node.status === 'rejected' ? (
+        <ArchivedBar node={node} busy={editing.busy} onReopen={onReopen} onMarkForDeletion={onMarkForDeletion} />
+      ) : (
+        <BuildBar node={node} atBehaviour={atBehaviour} builds={builds} claims={claims} onBuild={onBuild} onBuildPrompt={onBuildPrompt} />
+      )}
       <WasteBar node={node} tree={tree} editing={editing} />
 
       <div className="actions quiet">

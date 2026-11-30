@@ -26,6 +26,7 @@
 //   saved     the version last saved, while it is on its way
 //   conflict  { ours, theirs } for a person to resolve;  syncError  why the store refused it
 
+import { forgetDue } from '../shared/forget.js';
 import { randomUUID } from 'node:crypto';
 import { editableOf, itemKeyOf, unnumbered } from '../shared/issue-shape.js';
 import { PermanentError } from './stores/errors.mjs';
@@ -294,6 +295,8 @@ export function createSync({ model, stores, schedule = async () => {}, log = con
         if (!node) continue; // not on this map yet: the nightly reconciliation places it
         if (ev.type === 'changed') {
           let updated = settle(node, { ...store.onMap(inLine(node), ev.item), updatedAt: iso() }, store);
+          // Reopened in the store while it waited to be deleted: just an item again (#641).
+          if (updated.deleteAt && updated.status !== 'rejected') delete (updated = { ...updated }).deleteAt;
           if (!changedOnMap(node, updated)) continue;
           updated = await numbered(projectId, store, node, updated);
           await model.nodes.put(projectId, [updated]);
@@ -344,7 +347,10 @@ export function createSync({ model, stores, schedule = async () => {}, log = con
     const at = iso();
     const before = await model.projects.getWithNodes(project.id);
     const data = await store.mapAgain({ previous: project });
-    const kept = keepPending(data.nodes, await model.nodes.pending(project.id), store);
+    const pending = keepPending(data.nodes, await model.nodes.pending(project.id), store);
+    // What the store doesn't know: items marked for deletion, forgotten once their week is up, unless reopened there (#641).
+    const known = forgetDue({ fresh: pending.nodes, old: before.nodes, forgotten: project.forgotten, now: clock().getTime() });
+    const kept = { ...pending, nodes: known.nodes };
     const old = new Map(before.nodes.map((n) => [n.id, n]));
     const fresh = new Map(kept.nodes.map((n) => [n.id, n]));
     const refs = (ids, from) => ids.map((id) => store.refOf(from.get(id))).filter(Boolean).sort((a, b) => a.localeCompare(b, 'en', { numeric: true }));
@@ -357,7 +363,7 @@ export function createSync({ model, stores, schedule = async () => {}, log = con
       conflicts: kept.conflicts,
     };
     await model.nodes.replace(project.id, kept.nodes);
-    await model.projects.put({ ...project, ...data.project, nodeCount: kept.nodes.length, updatedAt: at });
+    await model.projects.put({ ...project, ...data.project, forgotten: known.forgotten, nodeCount: kept.nodes.length, updatedAt: at });
     await model.links.link(store.key, project.id);
     report.sync = (await model.jobs.list(project.id)).length ? (await drain(project.id, { now: true })).status : 'nothing waiting';
     await model.audits.put(project.id, report);

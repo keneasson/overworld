@@ -54,7 +54,7 @@ export function similarTo(tree, vector, vectors, { skip = [], min = SIMILAR.min,
   // A behaviour can sit on its parent and on its own item: it is listed once, on the deepest.
   const close = new Map();
   for (const node of tree.list) {
-    if (node.refinement) continue;
+    if (node.refinement || node.deleteAt) continue; // marked for deletion: never found by meaning again (#641 LIFE-11)
     const key = itemKeyOf(node);
     for (const behaviour of node.behaviourRows ?? []) {
       const v = vectors.get(`${key}:${behaviour.id}`);
