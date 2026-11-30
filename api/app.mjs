@@ -560,7 +560,17 @@ export function createApi({ model, accessKey = '', fetchImpl = fetch, log = cons
         const all = await model.changesets.list(pid);
         if (!all.some((cs) => cs.status === 'open')) return { changesets: all };
         const { nodes } = await loadProject(pid);
-        return { changesets: all.map((cs) => (cs.status === 'open' ? carryOnto(pid, cs, nodes) : cs)) };
+        // A part changed since it was proposed says who changed it, so the diff can mark whose words are whose (Ken, 2026-11-29).
+        const marked = async (cs) => {
+          const carried = carryOnto(pid, cs, nodes);
+          const clashing = new Set(conflictsOf(carried, nodes).map((it) => it.key));
+          if (!clashing.size) return carried;
+          const items = await Promise.all(
+            carried.items.map(async (it) => (clashing.has(it.key) ? { ...it, changedBy: await whoChanged(pid, carried, it, conflictKeys(partsAgainst(it, findItem(nodes, it.key)))) } : it)),
+          );
+          return { ...carried, items };
+        };
+        return { changesets: await Promise.all(all.map((cs) => (cs.status === 'open' ? marked(cs) : cs))) };
       },
     ],
 

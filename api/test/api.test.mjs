@@ -682,6 +682,8 @@ test('ADOPT-17 adopting a change to a part that changed since it was proposed is
   await put(old, four.replace('then it is a token.', 'then it is a token, never a number.'));
   await put(newer, four.replace('then it is a token.', 'then it is a vault reference.'));
   assert.equal((await call('POST', `/api/projects/${pid}/changesets/${newer.id}/accept`)).status, 200);
+  const shown = (await call('GET', `/api/projects/${pid}/changesets`)).body.changesets.find((c) => c.id === old.id).items[0];
+  assert.equal(shown.changedBy?.by, 'Ken', 'the proposal says who changed the part since, for the diff to name');
   const res = await call('POST', `/api/projects/${pid}/changesets/${old.id}/items/issue-4/adopt`, { by: 'Ken' });
   assert.equal(res.status, 200);
   assert.match((await map()).find((n) => n.title.startsWith('#4 ')).body, /then it is a token, never a number\./);
