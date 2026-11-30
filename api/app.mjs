@@ -566,7 +566,10 @@ export function createApi({ model, accessKey = '', fetchImpl = fetch, log = cons
           const clashing = new Set(conflictsOf(carried, nodes).map((it) => it.key));
           if (!clashing.size) return carried;
           const items = await Promise.all(
-            carried.items.map(async (it) => (clashing.has(it.key) ? { ...it, changedBy: await whoChanged(pid, carried, it, conflictKeys(partsAgainst(it, findItem(nodes, it.key)))) } : it)),
+            carried.items.map(async (it) => {
+              const node = !it.new && clashing.has(it.key) ? findItem(nodes, it.key) : null; // a new item, or one gone from the map, has nothing newer
+              return node ? { ...it, changedBy: await whoChanged(pid, carried, it, conflictKeys(partsAgainst(it, node))) } : it;
+            }),
           );
           return { ...carried, items };
         };
@@ -868,7 +871,8 @@ export function createApi({ model, accessKey = '', fetchImpl = fetch, log = cons
         // Accepting changes the map, part by part: what each edit changed from its base, over the item as it is now.
         // Items from a store are then unsaved: nothing reaches the store until a save (SYNC-07).
         const store = stores.forProject(project);
-        const edits = cs.items.filter((it) => !it.new && changeKeys(partsAgainst(it, findItem(nodes, it.key))).length).map((it) => {
+        // An item gone from the map since (deleted, or forgotten) has nothing to take the edit: it is left out, never a crash.
+        const edits = cs.items.filter((it) => !it.new && findItem(nodes, it.key) && changeKeys(partsAgainst(it, findItem(nodes, it.key))).length).map((it) => {
           const before = findItem(nodes, it.key);
           return markEdited(before, applyTo(before, mergedOnto(it, before), now), store);
         });
