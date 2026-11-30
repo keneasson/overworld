@@ -815,3 +815,15 @@ test('SHIP-14 an error a browser caught is kept, with its stack, to be read from
   assert.equal(errors[0].stack.length, 8000);
   assert.deepEqual([errors[1].where, errors[1].userAgent, errors[1].stack.includes('hitTest'), 'extra' in errors[1]], ['panel', 'Safari', true, false]);
 });
+
+test('ADOPT-17 a refinement whose item has gone from the map still lists and accepts: the rest of it is taken, never an error', async () => {
+  const { call, pid, node, map } = await shopProject();
+  const cs = (await call('POST', `/api/projects/${pid}/changesets`, { scopeId: node(1).id, author: 'Builder (a1b2)' })).body.changeset;
+  const four = node(4).body.replace(/\n\n---\n📍[^\n]*$/, '');
+  await call('PUT', `/api/projects/${pid}/changesets/${cs.id}/items`, { key: 'issue-4', title: 'Card tokens', markdown: four.replace('then it is a token.', 'then it is a token, never a number.') });
+  await call('PUT', `/api/projects/${pid}/changesets/${cs.id}/items`, { key: 'issue-5', title: 'Think about the vibe', markdown: 'Gone soon.' });
+  assert.equal((await call('DELETE', `/api/projects/${pid}/nodes/${node(5).id}`)).status, 200);
+  assert.equal((await call('GET', `/api/projects/${pid}/changesets`)).status, 200, 'the list still loads');
+  assert.equal((await call('POST', `/api/projects/${pid}/changesets/${cs.id}/accept`)).status, 200);
+  assert.match((await map()).find((n) => n.title.startsWith('#4 ')).body, /never a number/);
+});
