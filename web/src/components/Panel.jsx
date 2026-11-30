@@ -131,15 +131,16 @@ const IssueForm = lazy(() => import('../editor/IssueForm.jsx').then((m) => ({ de
 
 /**
  * What the open changeset holds, and the three things to do with it, in one quiet line below the text (EDIT-21). Review
- * opens what it holds across issues, and its comments: #15's, on the area its edits are in (#62 SYNC-01).
+ * opens what it holds across issues, and its comments: #15's, on the area its edits are in (#62 SYNC-01). The item open in
+ * your own editor (`here`) is left out: its box at the top already has Done, so it is never offered twice (Ken, 2026-11-29).
  */
-function EditBar({ editing, box = null, comments = [], onPick }) {
+function EditBar({ editing, box = null, comments = [], onPick, here = null }) {
   const { edited, unsaved, saving, busy, onItsWay, changeset, name, setName, saveToGithub } = editing;
   const [naming, setNaming] = useState(false);
   const [reviewing, setReviewing] = useState(false);
   const [refining, setRefining] = useState(false);
   // What you are still writing: shared as you type, and yours until you say Refine (Ken, 2026-11-28).
-  const writing = (changeset?.items ?? []).filter((it) => it.writing).map((it) => it.key);
+  const writing = (changeset?.items ?? []).filter((it) => it.writing && it.key !== here).map((it) => it.key);
   if (!writing.length && !unsaved.length && !saving && !onItsWay) return null;
   const status = saving ? 'Saving…' : writing.length ? `Writing ${writing.length} item${writing.length === 1 ? '' : 's'}` : `${unsaved.length} not on GitHub yet`;
   const talk = box ? threadsOf(comments.filter((c) => c.itemKey === itemKeyOf(box.area) && c.anchor?.on === 'changeset')).filter((t) => !isDismissed(t.root)) : [];
@@ -166,7 +167,7 @@ function EditBar({ editing, box = null, comments = [], onPick }) {
         )}
       </span>
       <span className="edit-actions">
-        {box && (
+        {box && !here && (
           <button type="button" className="link-btn" onClick={() => setReviewing((r) => !r)} aria-expanded={reviewing}>
             {talk.length > 0 && <Icon name="comment" size={12} />} Review{talk.length > 0 ? ` · ${talk.length}` : ''}
           </button>
@@ -183,7 +184,7 @@ function EditBar({ editing, box = null, comments = [], onPick }) {
         )}
       </span>
       {refining && <RefineBox cs={changeset} editing={editing} keys={writing} onDone={() => setRefining(false)} />}
-      {box && reviewing && <ChangesetReview box={box} threads={talk} editing={editing} onPick={onPick} />}
+      {box && reviewing && !here && <ChangesetReview box={box} threads={talk} editing={editing} onPick={onPick} />}
     </div>
   );
 }
@@ -1394,7 +1395,7 @@ export function Details({ node, presence = null, atBehaviour = null, tree, lens,
           readOnly
         )}
       </div>}
-      <EditBar editing={editing} box={box} comments={comments} onPick={onPick} />
+      <EditBar editing={editing} box={box} comments={comments} onPick={onPick} here={yourEdit?.writing ? key : null} />
 
       {/* One card is one item, in a fixed order (Everything is a behaviour, BEH-?8): its text, its code, its tests, its metrics, its children. */}
       <FileProof node={node} tree={tree} proof={proof} lit={lit} onPick={onPick} onDirections={onDirections} />

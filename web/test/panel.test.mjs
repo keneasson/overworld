@@ -79,11 +79,16 @@ test('EDIT-21 the title comes after one line of where it is and its state, each 
   const fresh = titleRow(await panel('n'));
   assert.match(fresh, />New</);
   assert.doesNotMatch(fresh, /status-text|Idea/, 'a new item is just new');
-  const html = await panel('t', editing({ edited: [{ key: key(13) }], changeset: { id: 'k1', author: 'Ken', status: 'open', items: [{ key: key(13), writing: true }] } }));
+  const writingT = () => editing({ edited: [{ key: key(13) }], changeset: { id: 'k1', author: 'Ken', status: 'open', items: [{ key: key(13), writing: true }] } });
+  // The item being written has its own box at the top, with Done: the line below never offers it a second time (Ken, 2026-11-29).
+  const own = await panel('t', writingT());
+  assert.match(own, /Your version · only you see it until Done/);
+  assert.doesNotMatch(own, /class="edit-bar"/, 'no second Review or Refine for the item in your own editor');
+  const html = await panel('e', writingT());
   const bars = html.match(/<div class="edit-bar"/g) ?? [];
   assert.equal(bars.length, 1);
   assert.ok(html.indexOf('class="edit-bar"') > html.indexOf('class="issue-doc-title"'), 'under the text');
-  assert.match(html, /Writing 1 item/);
+  assert.match(html, /Writing 1 item/, 'from another item, what you are still writing elsewhere');
   // Edits are shared as you type: the only thing to press is Refine, when the thought is finished (Ken, 2026-11-28).
   const bar = /<div class="edit-bar"[\s\S]*$/.exec(html)[0];
   assert.match(bar, /Refine…/);
