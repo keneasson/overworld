@@ -5,7 +5,7 @@
 //   Ready           open, status:ready             -> ready
 //   In progress     open, status:in-progress       -> in_progress
 //   Done            closed as completed            -> done
-//   Rejected        closed as not planned          -> rejected (drawn as a ruin)
+//   Archived        closed as not planned          -> rejected (shown as Archived, drawn as a ruin)
 //
 // Evidence beats labels: an open "## Open questions" section means a decision is needed, and an
 // open pull request that closes the issue means it is in progress, whatever the label says.

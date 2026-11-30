@@ -2,6 +2,7 @@
 // what each agent changed, and the rules that keep an agent's calls safe to repeat and within its limit.
 // The MCP server (mcp.mjs) and the API's routes for people (app.mjs) both call this; neither has a path of its own.
 
+import { stateWords } from './prompts.mjs';
 import { createHash, randomBytes } from 'node:crypto';
 import { ValidationError, newId } from '../shared/schema.js';
 import { nextWork, behavioursOf, blockersOf, brokenOf, isFinished, isWork, keyOf, ownedByChildren } from './work.mjs';
@@ -201,7 +202,7 @@ export function createAgents({ model, clock = Date.now, callsPerMinute = CALLS_P
         out.push({ id, node });
         continue;
       }
-      if (!isWork(node)) throw new Refused(`${id} belongs to ${node.title}, which is ${node.status.replace('_', ' ')}, not ready`);
+      if (!isWork(node)) throw new Refused(`${id} belongs to ${node.title}, which is ${stateWords(node.status)}, not ready`);
       if (behavioursOf(node).find((b) => b.id === id).fog) throw new Refused(`${id} isn't worked out yet, so it can't be built`);
       const by = blockersOf(node, byId);
       if (by.length) throw new Refused(`${node.title} waits on ${by.map((b) => `${b.title} (${b.state.replace('_', ' ')})`).join(', ')}`, { blocked_by: by });

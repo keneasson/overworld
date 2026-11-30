@@ -72,7 +72,7 @@ const LIFECYCLE = [
   ['idea', '#e3e5e8', 'Draft'],
   ['broken', '#d93025', 'Done, proof broken'],
   ['done', '#9cc0f5', 'Done'],
-  ['rejected', '#f1f3f4', 'Rejected (ruin)'],
+  ['rejected', '#f1f3f4', 'Archived (ruin)'],
 ];
 const NO_WORK = '#eceee6';
 const LIFECYCLE_COLOR = Object.fromEntries(LIFECYCLE.map(([s, c]) => [s, c]));
@@ -244,7 +244,7 @@ export const LENSES = [
     name: 'Lifecycle',
     chip: 'Lifecycle',
     icon: '🚦',
-    blurb: 'Where the work stands: ready, in progress, waiting on a decision, done or rejected.',
+    blurb: 'Where the work stands: ready, in progress, waiting on a decision, done or archived.',
     theme: LIGHT,
     fill: (n) => (!Object.keys(n.stats.states).length ? NO_WORK : (LIFECYCLE_COLOR[n.children.length ? lifecycleOfRegion(n) : leafState(n)] ?? LIFECYCLE_COLOR.planned)),
     hatch: (n) => n.status === 'rejected',
