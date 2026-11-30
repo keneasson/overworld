@@ -189,8 +189,8 @@ function WordDiff({ before, after, fold = false }) {
 }
 
 const CONFLICT = (
-  <span className="pill pill-conflict" title="This part of the item has changed since it was proposed: adopting it is a conflict to resolve first">
-    Changed since
+  <span className="pill pill-conflict" title="This part changed after it was proposed. Adopting this replaces the newer words: nothing is refused, and both stay in the history.">
+    Newer text here
   </span>
 );
 

@@ -800,11 +800,12 @@ export function createApi({ model, accessKey = '', fetchImpl = fetch, log = cons
         if (unknown.length) throw new ValidationError(`behaviours: not changed in this refinement: ${unknown.join(', ')}`);
         const whole = all.every((p) => picks.includes(p));
         let changed = [];
+        let clashes = [];
         if (action === 'adopt') {
           // Open questions don't hold it back: they show as badges, and are answered in their threads (ADOPT-08).
-          // A conflict is a ticked change to something that has changed since it was proposed; elsewhere the item may have moved on.
-          const clashes = base ? conflictKeys(diff).filter((k) => picks.includes(k)) : conflictsOf({ items: [entry] }, nodes).length ? picks : [];
-          if (clashes.length) throw Object.assign(new HttpError(409, `Changed since this was proposed: ${entry.nodeTitle}`), { conflicts: [key] });
+          // A part that changed since it was proposed is never a block (Ken, 2026-11-29: a conversation, not a dictatorship): the
+          // person saw both, and what they adopt replaces the newer words. The log keeps which parts it replaced.
+          clashes = base ? conflictKeys(diff).filter((k) => picks.includes(k)) : conflictsOf({ items: [entry] }, nodes).length ? picks : [];
           const adopted = !base && whole ? entry.after : mergeChanges(editableOf(before), entry.after, picks, base);
           changed = [markEdited(before, applyTo(before, adopted, now), stores.forProject(project))];
           await model.nodes.put(pid, changed);
@@ -813,7 +814,7 @@ export function createApi({ model, accessKey = '', fetchImpl = fetch, log = cons
           entry.base = base ? mergeChanges(base, entry.after, picks, base) : editableOf(changed[0]);
         } else entry.after = mergeChanges(entry.after, base ?? editableOf(before), picks); // declined: back to what it started from
         const ready = entry.readyForAdoption?.filter((id) => picks.includes(id)) ?? [];
-        const decided = { key, nodeTitle: entry.nodeTitle, behaviours: picks, by, at: now, ...(ready.length ? { readyForAdoption: ready } : {}) };
+        const decided = { key, nodeTitle: entry.nodeTitle, behaviours: picks, by, at: now, ...(ready.length ? { readyForAdoption: ready } : {}), ...(clashes.length ? { replacedNewer: clashes } : {}) };
         if (action === 'adopt') cs.adopted = [...(cs.adopted ?? []), decided];
         else cs.declined = [...(cs.declined ?? []), { ...decided, reason: text(body?.reason ?? '', 2000, 'reason').trim() }];
         const spec = changed[0] ? editableOf(changed[0]) : editableOf(before);
@@ -850,12 +851,10 @@ export function createApi({ model, accessKey = '', fetchImpl = fetch, log = cons
         cs = carryOnto(pid, cs, nodes);
         const untitled = nodes.filter((n) => n.refinement === cs.id && !editableOf(n).title.trim());
         if (untitled.length) throw new ValidationError('every new item needs a title');
-        // Only a part it changed that has also changed since is a conflict; the rest of the item may have moved on (#13 ADOPT-17).
+        // A part both changed is never a block (Ken, 2026-11-29): accepting takes this refinement's words there, and says over whose.
         const conflicts = conflictsOf(cs, nodes);
-        if (conflicts.length) {
-          const changedBy = Object.fromEntries(await Promise.all(conflicts.map(async (it) => [it.key, await whoChanged(pid, cs, it, findItem(nodes, it.key) ? conflictKeys(partsAgainst(it, findItem(nodes, it.key))) : [])])));
-          throw Object.assign(new HttpError(409, `Changed since you started editing: ${conflicts.map((c) => c.nodeTitle).join(', ')}`), { conflicts: conflicts.map((c) => c.key), extra: { changedBy } });
-        }
+        const changedBy = Object.fromEntries(await Promise.all(conflicts.map(async (it) => [it.key, await whoChanged(pid, cs, it, findItem(nodes, it.key) ? conflictKeys(partsAgainst(it, findItem(nodes, it.key))) : [])])));
+        if (conflicts.length) cs.replacedNewer = changedBy;
         // Accepting changes the map, part by part: what each edit changed from its base, over the item as it is now.
         // Items from a store are then unsaved: nothing reaches the store until a save (SYNC-07).
         const store = stores.forProject(project);
