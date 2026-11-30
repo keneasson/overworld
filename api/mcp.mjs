@@ -7,7 +7,6 @@
 import { APP_NAME } from '../shared/brand.js';
 import { ROOT_ID, ValidationError } from '../shared/schema.js';
 import { compareItems, editableOf, parseIssue, sectionText } from '../shared/issue-shape.js';
-import { turnOf } from '../shared/turns.js';
 import { isMarked, readable, toBeDeleted } from '../shared/forget.js';
 import { Refused, buildOf, noteOf as addressedOf } from './agents.mjs';
 import { awaitsApplying, questionsOnMap } from './answers.mjs';
@@ -209,8 +208,7 @@ export function createMcp({ model, agents, call, log = console }) {
         // Everyone's open refinements of it, people's too, so an agent can answer a person's change where it is (#13 ADOPT-20).
         const refinements = changesets.filter((cs) => cs.status === 'open').flatMap((cs) => cs.items.filter((it) => it.key === key && (it.after || it.new)).map((it) => {
           const diff = it.new ? null : compareItems(editableOf(node), it.after, it.base ?? null);
-          const turn = turnOf(cs, it);
-          return { refinement: cs.id, by: cs.author, ...(it.new ? { new: true } : { proposed_markdown: it.after.markdown, changes: diff.behaviours.map((b) => `${b.change} ${b.id || b.key}`).concat(diff.title || diff.sections.length ? ['other changes'] : []) }), ...(it.readyForAdoption?.length ? { ready_for_adoption: it.readyForAdoption } : {}), ...(turn ? { waiting_on: turn === 'agent' ? 'an agent to look at it' : 'an agent to mark it ready' } : {}) };
+          return { refinement: cs.id, by: cs.author, ...(it.new ? { new: true } : { proposed_markdown: it.after.markdown, changes: diff.behaviours.map((b) => `${b.change} ${b.id || b.key}`).concat(diff.title || diff.sections.length ? ['other changes'] : []) }), ...(it.readyForAdoption?.length ? { ready_for_adoption: it.readyForAdoption } : {}) };
         }));
         const shape = parseIssue(editableOf(node).markdown);
         const why = sectionText(shape, 'Why');

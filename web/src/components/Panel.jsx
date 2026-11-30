@@ -252,7 +252,7 @@ function YourChange({ cs, item, node, editing, sources = [], onClose = () => {} 
   const turn = turnOf(cs, item);
   const [reverting, setReverting] = useState(false);
   const writing = turn === 'writing';
-  const words = writing ? 'Your version · only you see it until Done' : turn === 'agent' ? 'With an agent · waiting' : turn === 'talking' ? 'An agent answered · not ready yet' : 'Shared · others can adopt or refine it';
+  const words = writing ? 'Your version · only you see it until Done' : 'Shared · anyone can adopt or refine it';
   const back = [{ label: 'The item as it is', after: editableOf(node) }, ...sources.map((p) => ({ label: `${p.cs.author}'s version`, after: p.item.after }))];
   return (
     <section className={`your-change turn-${turn ?? 'shared'}`} aria-label="Your version">
@@ -640,14 +640,15 @@ function Refinement({ cs, item, node, editing, comments, inline, listed = false,
 }
 
 /**
- * A person's own change, still with an agent (#13 ADOPT-21): it says so in place of Adopt and Refine, which come once an
- * agent marks it ready. A small menu keeps a way out, so nobody is stuck waiting: adopt it as it is, or withdraw it.
+ * Someone's own version they are still writing (#13 ADOPT-21): only that is theirs alone, so it says so in place of Adopt and
+ * Refine. Once shared with Done, it is there for anyone to adopt or refine; nothing waits on an agent.
  */
 function WithAnAgent({ turn, cs, item, editing }) {
   const yours = cs.author === authorOf(editing.name);
   const [open, setOpen] = useState(false);
-  const words = turn === 'writing' ? `${cs.author} is still writing` : turn === 'agent' ? 'Sent to an agent · waiting' : 'An agent answered · not ready yet';
-  const why = turn === 'writing' ? 'It is shared as they type; it goes to an agent when they say Refine.' : turn === 'agent' ? 'An agent reads it first: questions in it become conversation, and it comes back ready to adopt.' : 'Its questions are in the threads above; it comes back once an agent marks it ready.';
+  // The only turn left is someone still writing their own version: nobody else ever waits on an agent (Ken, 2026-11-29).
+  const words = `${cs.author} is still writing`;
+  const why = 'It is theirs until they press Done; then anyone can adopt or refine it.';
   return (
     <div className="refinement-turn">
       <p className="turn-note" role="status">
