@@ -188,11 +188,24 @@ function WordDiff({ before, after, fold = false }) {
   });
 }
 
-const CONFLICT = (
-  <span className="pill pill-conflict" title="This part changed after it was proposed. Adopting this replaces the newer words: nothing is refused, and both stay in the history.">
-    Newer text here
+/** Who changed a part after it was proposed, as the item's log knows it: someone in Overworld, or GitHub. */
+const newerBy = (changedBy) => (changedBy?.on === 'store' ? 'GitHub' : changedBy?.by ?? 'someone');
+const Newer = ({ by }) => (
+  <span className="pill pill-conflict" title={`Changed by ${by} after it was proposed. Adopting this replaces ${by}'s newer words: nothing is refused, and both stay in the history.`}>
+    Changed since by {by}
   </span>
 );
+
+/** Whose words are whose in a change's diff (Ken, 2026-11-29): the struck words and the marked ones, by name. */
+function WhoseWords({ cs, change, conflict, by }) {
+  if (change === 'added' || change === 'removed') return null;
+  return (
+    <p className="whose-words">
+      <del className="diff-del">struck</del> {conflict ? `${by}'s newer words` : 'as it is now'} · <ins className="diff-ins">marked</ins> {cs.author}'s
+      {conflict && ` · adopting takes ${cs.author}'s`}
+    </p>
+  );
+}
 
 /**
  * Refine: a proposal is never declined, it is refined (Ken, 2026-11-28). Saying what should change instead ("let's do
@@ -306,7 +319,7 @@ function ChangeHere({ at, label, summary = null, change, before, after, conflict
             Ready for adoption
           </span>
         )}
-        {conflict && CONFLICT}
+        {conflict && <Newer by={newerBy(item?.changedBy)} />}
         {shown?.head}
       </div>
       {marked != null ? (
@@ -332,6 +345,7 @@ function ChangeHere({ at, label, summary = null, change, before, after, conflict
           <ins className="change-after">{after}</ins>
         )))
       )}
+      <WhoseWords cs={cs} change={change} conflict={conflict} by={newerBy(item?.changedBy)} />
       {shown?.body}
       {offered &&
         (refining ? (

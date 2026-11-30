@@ -263,3 +263,21 @@ test('LIFE-10 LIFE-13 an archived item offers Reopen and Mark for deletion; one 
   assert.match(going, /To be deleted on 2026-12-06/);
   assert.doesNotMatch(going, />Reopen<|>Mark for deletion<|>Undo</, 'archiving was the fail-safe');
 });
+
+test('ADOPT-17 a part changed since it was proposed is shown as a diff that names whose words are whose, never refused', async () => {
+  const { Details } = await import('../src/components/Panel.jsx');
+  const base = { title: 'Proof', markdown: 'Part of #1\n\n## Why\n\nAgents collide on the map.\n\n## Open questions\n\nNone\n' };
+  const after = { title: 'Proof', markdown: base.markdown.replace('collide on the map', 'collide on the same item') };
+  const t = buildTree([
+    { id: 'root', kind: 'project', title: 'o/r', url: 'https://github.com/o/r' },
+    { id: 'p', parentId: 'root', kind: 'task', title: '#20 Proof', url: url(20), status: 'ready', body: base.markdown.replace('collide on the map', 'collide when they share a map') },
+  ]);
+  const cs = { id: 'cs9', author: 'Builder (a1b2c)', status: 'open', updatedAt: new Date().toISOString(), items: [{ key: key(20), base, after, changedBy: { on: 'overworld', by: 'Ken' } }] };
+  const noop = () => {};
+  const { prelude } = await prerender(h(Details, { node: t.byId.get('p'), tree: t, lens: LENSES[0], editing: editing({ others: [cs] }), onPick: noop, onFly: noop, onAdd: noop, onPatch: noop, onDelete: noop, onClose: noop, onCopyLink: noop }));
+  let html = '';
+  for await (const chunk of prelude) html += Buffer.from(chunk).toString();
+  assert.match(html, /Changed since by <!-- -->Ken/);
+  assert.match(html, /class="whose-words"><del class="diff-del">struck<\/del> <!-- -->Ken&#x27;s newer words<!-- --> · <ins class="diff-ins">marked<\/ins> <!-- -->Builder \(a1b2c\)<!-- -->&#x27;s<!-- --> · adopting takes Builder \(a1b2c\)&#x27;s/);
+  assert.match(html, /> Adopt<\/button>/, 'Adopt is offered: nothing is refused');
+});

@@ -3480,3 +3480,8 @@ button.danger.armed {
 .archived-bar span {
   color: var(--muted);
 }
+.whose-words {
+  margin: 4px 0 0;
+  font-size: 12px;
+  color: var(--muted);
+}
