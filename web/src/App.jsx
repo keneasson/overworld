@@ -26,7 +26,6 @@ import { LinkContext } from './components/links-context.js';
 import { claimsByNode, openedBy, waitingByNode } from './map/houses.js';
 import { ErrorBoundary } from './components/ErrorBoundary.jsx';
 import { waitingForReview } from './model/review.js';
-import { changesetContents } from './model/changesets.js';
 import { afterHandle, fitWidth, isWide, keepMapStill, PANEL_MIN, readWidth, rememberWidth, sheetAfter, wideWidth } from './model/panel.js';
 
 function readHash() {
@@ -562,11 +561,6 @@ export function App() {
   }, [closePanel]);
 
   // The changeset's box (#62 SYNC-01): what it holds across issues, and its comments, kept on the area its edits are in.
-  const box = useMemo(() => changesetContents({ tree, edited: editing.edited, unsaved: editing.unsaved, drafts: editing.drafts }), [tree, editing.edited, editing.unsaved, editing.drafts]);
-  const boxArea = box ? itemKeyOf(box.area) : null;
-  useEffect(() => {
-    if (boxArea) loadComments([boxArea]);
-  }, [boxArea, loadComments]);
 
   // Everything waiting on someone's review (#62): the Review lens, its list and the "to review" marker.
   const review = useMemo(() => waitingForReview({ changesets: editing.others, notes: openQuestions, tree }), [editing.others, openQuestions, tree]);
@@ -1037,7 +1031,6 @@ export function App() {
                   lit={lit}
                   onDirections={setLit}
                   review={reviewingId === selected.id ? review : null}
-                  box={box}
                   onNextReview={pickReview}
                   onBuild={build}
                   onBuildPrompt={buildPrompt}

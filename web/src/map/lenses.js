@@ -145,7 +145,7 @@ export function needsApproval(review = []) {
     icon: '✅',
     waiting: true,
     title: (count) => (count ? `${count} issue${count === 1 ? ' is' : 's are'} waiting for review` : 'Nothing waiting for review'),
-    blurb: 'What is waiting on you: proposed changes to adopt or decline, and questions to answer. The longer it has waited, the stronger the colour.',
+    blurb: 'What is waiting on you: proposed changes to adopt or refine, and questions to answer. The longer it has waited, the stronger the colour.',
     theme: LIGHT,
     fill: (n) => {
       const since = oldestIn(n);
