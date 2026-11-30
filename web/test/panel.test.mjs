@@ -13,6 +13,7 @@ const tree = buildTree([
   { id: 'e', parentId: 'root', kind: 'epic', title: '#12 Walk the map', url: url(12), status: 'ready' },
   { id: 't', parentId: 'e', kind: 'task', title: '#13 Follow a link', url: url(13), status: 'ready' },
   { id: 'n', parentId: 'e', kind: 'task', title: 'New task', status: 'idea', refinement: 'cs1' },
+  { id: 'x', parentId: 'e', kind: 'task', title: '#15 Print the map', url: url(15), status: 'rejected' },
   { id: 'q', parentId: 'e', kind: 'task', title: '#14 Pick a store', url: url(14), status: 'needs_decision', body: 'Part of #12\n\n## Why\n\nDrafts.\n\n## Open questions\n\n- Which store keeps the drafts, given #13?\n' },
 ]);
 const key = (n) => `issue-${n}`;
@@ -72,27 +73,30 @@ test('EDIT-13 the panel holds one item, and an edit not yet saved is still there
   assert.match(await panel('t', ed), />Follow a link, and back<\/textarea>/, 'the edit waited in the changeset');
 });
 
-test('EDIT-21 the title comes after one line of where it is and its state, each fact once, and the changeset is one quiet line', async () => {
+test('EDIT-21 the title comes after one line of where it is and its state, each fact once, and the only line below it is Save to GitHub; an archived item is read-only', async () => {
   const ready = titleRow(await panel('t'));
   assert.equal(ready.match(/Ready/g).length, 2, 'its status once (its dot\'s title and its word)');
   assert.doesNotMatch(ready, /On target|Not started|At risk/, 'a leaf not started has no health beside its status');
   const fresh = titleRow(await panel('n'));
   assert.match(fresh, />New</);
   assert.doesNotMatch(fresh, /status-text|Idea/, 'a new item is just new');
+  // While you write, the item's own box at the top has Done; nothing below repeats it, on this item or any other (Ken, 2026-11-29).
   const writingT = () => editing({ edited: [{ key: key(13) }], changeset: { id: 'k1', author: 'Ken', status: 'open', items: [{ key: key(13), writing: true }] } });
-  // The item being written has its own box at the top, with Done: the line below never offers it a second time (Ken, 2026-11-29).
   const own = await panel('t', writingT());
   assert.match(own, /Your version · only you see it until Done/);
-  assert.doesNotMatch(own, /class="edit-bar"/, 'no second Review or Refine for the item in your own editor');
-  const html = await panel('e', writingT());
-  const bars = html.match(/<div class="edit-bar"/g) ?? [];
-  assert.equal(bars.length, 1);
+  for (const html of [own, await panel('e', writingT())]) assert.doesNotMatch(html, /class="edit-bar"/, 'no second Review or Refine');
+  // Adopted changes waiting for GitHub are the one quiet line, under the text, with Save.
+  const html = await panel('e', editing({ unsaved: [{ key: key(13) }] }));
+  assert.equal((html.match(/<div class="edit-bar"/g) ?? []).length, 1);
   assert.ok(html.indexOf('class="edit-bar"') > html.indexOf('class="issue-doc-title"'), 'under the text');
-  assert.match(html, /Writing 1 item/, 'from another item, what you are still writing elsewhere');
-  // Edits are shared as you type: the only thing to press is Refine, when the thought is finished (Ken, 2026-11-28).
   const bar = /<div class="edit-bar"[\s\S]*$/.exec(html)[0];
-  assert.match(bar, /Refine…/);
-  assert.doesNotMatch(bar, /Accept|Discard|>Adopt/);
+  assert.match(bar, /1 not on GitHub yet/);
+  assert.match(bar, /Save to GitHub/);
+  assert.doesNotMatch(bar, /Review|Refine|Accept|Discard|>Adopt/);
+  // An archived item is read as it was left: nothing to write in it.
+  const archived = await panel('x');
+  assert.match(titleRow(archived), /Archived/);
+  assert.doesNotMatch(archived, /<textarea|contenteditable/, 'not editable');
 });
 
 test('EDIT-10 the expand handle widens the panel and collapses it back, drags to any width with the map still beside it, and is remembered', () => {

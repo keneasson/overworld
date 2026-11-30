@@ -8,5 +8,7 @@ export const isMadeHere = (n) => Boolean(n.refinement) || (!issueOf(n) && Boolea
 
 /** Whether an item has text to edit: an issue on a mapped repository or one made here for it, anything but the project on a hand-made map. */
 export function isEditable(tree, n) {
+  // An archived item (closed as not planned) is read as it was left: nothing to write or refine in it (Ken, 2026-11-29).
+  if (n.status === 'rejected') return false;
   return n.depth > 0 && (isMapped(tree) ? Boolean(issueOf(n)) || isMadeHere(n) : true);
 }
