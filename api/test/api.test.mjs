@@ -256,16 +256,16 @@ test('EDIT-03 a changeset can be discarded, and an empty one cannot be accepted'
   assert.equal((await call('PUT', `/api/projects/${pid}/changesets/${other.id}/items`, { key: '../x', title: 'x', markdown: '' })).status, 400);
 });
 
-test('EDIT-03 an item that changed since editing began is a conflict, never overwritten', async () => {
+test('EDIT-03 an item that changed since editing began is never a block: accepting takes your words, and says what they replaced', async () => {
   const { shop, call, pid, node, map } = await shopProject();
   const cs = (await call('POST', `/api/projects/${pid}/changesets`, { scopeId: node(1).id })).body.changeset;
   await call('PUT', `/api/projects/${pid}/changesets/${cs.id}/items`, { key: 'issue-5', title: 'Think about the vibe', markdown: 'Ours.' });
   shop.issues[4].body = 'Theirs, edited on GitHub.';
   await call('POST', `/api/projects/${pid}/refresh`, {});
   const res = await call('POST', `/api/projects/${pid}/changesets/${cs.id}/accept`);
-  assert.equal(res.status, 409);
-  assert.deepEqual(res.body.conflicts, ['issue-5']);
-  assert.match((await map()).find((n) => n.title.startsWith('#5 ')).body, /^Theirs/);
+  assert.equal(res.status, 200);
+  assert.deepEqual(Object.keys(res.body.changeset.replacedNewer), ['issue-5'], 'it says it replaced newer words');
+  assert.match((await map()).find((n) => n.title.startsWith('#5 ')).body, /^Ours\./);
 });
 
 test("EDIT-03 a refresh keeps accepted edits that aren't on GitHub yet", async () => {
@@ -502,7 +502,6 @@ test("ADOPT-13 an agent's whole new text, written after a person edited the item
   const edited = four.replace('then it is a token.', 'then it is a token. (Ken was here.)');
   await call('PUT', `/api/projects/${pid}/changesets/${mine.id}/items`, { key: 'issue-4', title: 'Card tokens', markdown: edited });
   assert.equal((await call('POST', `/api/projects/${pid}/changesets/${mine.id}/accept`)).status, 200);
-  assert.equal((await call('POST', `/api/projects/${pid}/changesets/${theirs.id}/items/issue-4/adopt`, { by: 'Ken' })).status, 409, 'a revision from before the edit is a conflict');
 
   const revised = edited.replace('(Ken was here.)', '(Ken was here.) Never a number.');
   const res = await call('PUT', `/api/projects/${pid}/changesets/${theirs.id}/items`, { key: 'issue-4', title: 'Card tokens', markdown: revised, rebase: true });
@@ -604,7 +603,7 @@ test('ADOPT-05 ADOPT-06 a person adopts or declines a refinement one behaviour a
   assert.equal((await decide('adopt', {})).status, 409, 'closed');
 });
 
-test('ADOPT-05 a person adopts one section of a refinement on its own: the rest stays open, and a section changed since is a conflict', async () => {
+test('ADOPT-05 a person adopts one section of a refinement on its own: the rest stays open, and a section changed since is adopted over the newer words', async () => {
   const { call, pid, node, map } = await shopProject();
   const cs = (await call('POST', `/api/projects/${pid}/changesets`, { scopeId: node(1).id, author: 'Builder (a1)' })).body.changeset;
   const four = node(4).body.replace(/\n\n---\n📍[^\n]*$/, '');
@@ -624,14 +623,14 @@ test('ADOPT-05 a person adopts one section of a refinement on its own: the rest 
   assert.equal(res.status, 200);
   assert.doesNotMatch(res.body.changeset.items[0].after.title, /kept/);
 
-  // Someone changes the Acceptance before it is adopted: adopting that one is a conflict to resolve first.
+  // Someone changes the Acceptance before it is adopted: adopting it still works, over the newer words (Ken, 2026-11-29).
   const mine = (await call('POST', `/api/projects/${pid}/changesets`, { scopeId: node(1).id, author: 'Ken' })).body.changeset;
   const now = (await spec()).body.replace(/\n\n---\n📍[^\n]*$/, '');
   await call('PUT', `/api/projects/${pid}/changesets/${mine.id}/items`, { key: 'issue-4', title: 'Card tokens', markdown: now.replace('## Acceptance\n', '## Acceptance\n\n- Tokens only.\n') });
   assert.equal((await call('POST', `/api/projects/${pid}/changesets/${mine.id}/accept`)).status, 200);
   res = await decide('adopt', { behaviours: ['section:Acceptance'] });
-  assert.equal(res.status, 409);
-  assert.match(res.body.error, /Changed since/);
+  assert.equal(res.status, 200);
+  assert.match((await spec()).body, /A saved card is a token/);
 });
 
 test("ADOPT-17 adopting a refinement takes only what it changed: an edit made since, to a part it didn't touch, stays and is no conflict", async () => {
@@ -667,9 +666,26 @@ test('ADOPT-17 accepting takes only what the edit changed: an adoption made sinc
   assert.match(now, /numbers never reach us/);
   assert.match(now, /never a number/, 'the adoption made since is not undone');
 
+  // A part both changed is never a block (Ken, 2026-11-29): accepting takes its words there, and says over whose.
   const res = await call('POST', `/api/projects/${pid}/changesets/${clash.id}/accept`);
-  assert.equal(res.status, 409);
-  assert.deepEqual(res.body.changedBy, { 'issue-4': { on: 'overworld', by: 'Ken', behaviours: ['PAY-10'] } }, 'changed in Overworld, by whom and how');
+  assert.equal(res.status, 200);
+  assert.match((await map()).find((n) => n.title.startsWith('#4 ')).body, /then it is a vault reference\./);
+  assert.deepEqual(res.body.changeset.replacedNewer, { 'issue-4': { on: 'overworld', by: 'Ken', behaviours: ['PAY-10'] } }, 'changed in Overworld, by whom and how');
+});
+
+test('ADOPT-17 adopting a change to a part that changed since it was proposed is never refused: what is adopted replaces the newer words', async () => {
+  const { call, pid, node, map } = await shopProject();
+  const open = async (who) => (await call('POST', `/api/projects/${pid}/changesets`, { scopeId: node(1).id, author: who })).body.changeset;
+  const four = node(4).body.replace(/\n\n---\n📍[^\n]*$/, '');
+  const put = (cs, markdown) => call('PUT', `/api/projects/${pid}/changesets/${cs.id}/items`, { key: 'issue-4', title: 'Card tokens', markdown });
+  const [old, newer] = [await open('Builder (a1b2)'), await open('Ken')];
+  await put(old, four.replace('then it is a token.', 'then it is a token, never a number.'));
+  await put(newer, four.replace('then it is a token.', 'then it is a vault reference.'));
+  assert.equal((await call('POST', `/api/projects/${pid}/changesets/${newer.id}/accept`)).status, 200);
+  const res = await call('POST', `/api/projects/${pid}/changesets/${old.id}/items/issue-4/adopt`, { by: 'Ken' });
+  assert.equal(res.status, 200);
+  assert.match((await map()).find((n) => n.title.startsWith('#4 ')).body, /then it is a token, never a number\./);
+  assert.ok(res.body.changeset.adopted[0].replacedNewer?.length, 'the log says it replaced newer words');
 });
 
 test('ADOPT-17 a refinement is carried onto its item as it now is: a change made since to other lines of a section it edits is in it, and no conflict', async () => {

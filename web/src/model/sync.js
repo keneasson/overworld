@@ -21,7 +21,7 @@ export const toSave = (nodes) => nodes.filter((n) => n.sync === 'unsaved' || n.s
  * it (the API's `changedBy.on === 'store'`), otherwise who changed it in Overworld and how, when known.
  */
 export function changedSince(changedBy = {}) {
-  if (changedBy.on === 'store') return 'This changed on GitHub after you started editing it. Your version is kept here; compare it with the source before accepting.';
+  if (changedBy.on === 'store') return 'This changed on GitHub after you started editing it. Your version is kept here; accepting it replaces what changed there.';
   const how = changedBy.by ? ` (${changedBy.by} ${changedBy.behaviours?.length ? `adopted ${changedBy.behaviours.join(', ')}` : 'changed it'})` : '';
-  return `This changed in Overworld since you started${how}. Your version is kept here; the parts you both changed need a look before accepting.`;
+  return `This changed in Overworld since you started${how}. Your version is kept here; accepting it replaces the parts you both changed.`;
 }

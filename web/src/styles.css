@@ -778,7 +778,7 @@ button {
   margin-left: -28px;
 }
 .pill-conflict {
-  background: var(--danger);
+  background: #b06000; /* a note, not an alarm: nothing is refused */
 }
 .pill-ready {
   background: #1e8e3e;

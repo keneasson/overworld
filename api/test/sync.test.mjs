@@ -346,7 +346,7 @@ const behaviours = [
     },
   ],
   [
-    'SYNC-03 an edit made in the store updates the map, and an open or unsaved edit of the same item becomes a conflict',
+    'SYNC-03 an edit made in the store updates the map, and an open or unsaved edit of the same item is marked with the newer words, never blocked',
     {},
     async (h) => {
       const cs = (await h.call('POST', `/api/projects/${h.pid}/changesets`, {})).body.changeset;
@@ -365,7 +365,9 @@ const behaviours = [
       if (h.github) assert.match((await h.nodeOf(4)).body, /\n\n---\n📍 /, 'it keeps its place and the reason for it');
       const [open] = (await h.call('GET', `/api/projects/${h.pid}/changesets`)).body.changesets;
       assert.deepEqual([open.items[0].conflict, open.items[0].theirs.markdown], [true, theirs]);
-      assert.equal((await h.call('POST', `/api/projects/${h.pid}/changesets/${cs.id}/accept`)).status, 409, 'nothing is written until a person resolves it');
+      // Marked, never blocked (Ken, 2026-11-29): accepting takes the person's words, and nothing reaches the store until a save.
+      assert.equal((await h.call('POST', `/api/projects/${h.pid}/changesets/${cs.id}/accept`)).status, 200);
+      assert.match(await h.textOf(4), /^Ours\.\n\n## Open questions\n\n- Which vault\?$/, 'its words where it changed them; the newer question it never touched stays');
 
       await h.accept([[3, 'Ours, not saved yet.']]);
       h.editInStore(3, { markdown: 'Theirs.' });
