@@ -190,7 +190,9 @@ export function createAgents({ model, clock = Date.now, callsPerMinute = CALLS_P
       const own = number && nodes.find((n) => keyOf(n) === `issue-${number}`);
       const id = own ? behavioursOf(own).length === 1 ? behavioursOf(own)[0].id : null : asked;
       if (own && !id) throw new Refused(`${own.title} isn't one behaviour: name the behaviour you mean by its ID`);
-      const node = nodes.find((n) => behavioursOf(n).some((b) => b.id === id) && !owned.get(n.id)?.has(id));
+      // A retired copy (closed as not planned) keeps its old text, so the live item that holds the same ID comes first.
+      const holders = nodes.filter((n) => behavioursOf(n).some((b) => b.id === id) && !owned.get(n.id)?.has(id));
+      const node = holders.find((n) => n.status !== 'rejected') ?? holders[0];
       if (!node) throw new Refused(`${asked} isn't a behaviour on the map`);
       // Work is only added to a behaviour that is saved, so nothing is ever claimed under a key the store hasn't given (BEH-07).
       if (node.sync === 'unsaved' && keyOf(node).startsWith('node-')) throw new Refused(`${node.title} isn't saved yet: save it first, so its store ID is what the work names`);
