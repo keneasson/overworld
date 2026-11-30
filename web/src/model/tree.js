@@ -144,7 +144,7 @@ function rollup(n, today, report) {
   const kids = n.children;
   const leaf = kids.length === 0;
   const done = n.status === 'done';
-  // Rejected work stays on the map as a ruin, but no longer counts as work to do.
+  // Archived work (status 'rejected') stays on the map as a ruin, but no longer counts as work to do.
   const rejected = n.status === 'rejected';
   const overdue = Boolean(n.due) && n.due < today && !done;
   // Fog is behaviour nobody knows yet, measured from the behaviours alone (#44 FOG-05): an issue with none is all fog,

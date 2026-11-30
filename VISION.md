@@ -50,7 +50,7 @@ A coding agent should never have to guess. Overworld gives agents:
 - the same zoom levels people have;
 - issues in a strict format;
 - a clear lifecycle, so it's always obvious what is ready, in progress, waiting on a decision,
-  done or rejected;
+  done or archived;
 - a place to put questions and decisions that doesn't scroll away.
 
 In a fast agent session, too much goes past in the terminal and gets missed, then repeated.

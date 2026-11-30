@@ -67,7 +67,7 @@ Every open issue carries exactly one `status:` label.
 | Ready | open, `status:ready` | The maintainer, once the open questions are answered |
 | In progress | open, `status:in-progress` | A pull request that says `Closes #N` |
 | Done | closed as *completed* | Merging that pull request |
-| Rejected | closed as *not planned* | The maintainer, with a comment saying why |
+| Archived | closed as *not planned* | The maintainer, with a comment saying why |
 
 Only pick up issues marked **Ready**. If you find a question while working, add it to the
 issue's open questions and move the issue to `status:needs-decision`. Don't guess.

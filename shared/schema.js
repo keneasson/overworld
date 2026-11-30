@@ -43,7 +43,7 @@ export const STATUS_LABEL = {
   review: 'In review',
   blocked: 'Blocked',
   done: 'Done',
-  rejected: 'Rejected',
+  rejected: 'Archived', // closed as not planned; the stored word stays 'rejected' (Ken, 2026-11-29)
 };
 
 export const LINK_LABEL = {

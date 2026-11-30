@@ -59,8 +59,8 @@ plus *Behind the screen*, and top-level items have *Continent*.
   needs, then proposes it in the strict shape for a person to adopt.
 - **Poorly defined (Fog)**: hatches items missing a summary, details, acceptance criteria or an estimate.
 - **Lifecycle**: where the work stands, using the `status:` labels in [CONTRIBUTING.md](CONTRIBUTING.md):
-  - draft, needs decision, ready, in progress, done and rejected;
-  - rejected work stays as a faded, hatched ruin;
+  - draft, needs decision, ready, in progress, done and archived;
+  - archived work stays as a faded, hatched ruin;
   - an open `## Open questions` section, or an open pull request that closes the issue, overrides the label;
   - regions take the colour of most of their open work.
 - **Behaviours**: the laws of each place. Regions are coloured by how many of their spec'd behaviours
