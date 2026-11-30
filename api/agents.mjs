@@ -10,6 +10,7 @@ import { awaitsApplying, promptOf, questionsOnMap } from './answers.mjs';
 import { openQuestions } from './engine/lifecycle.mjs';
 import { editPrompt, notePrompt } from './notes.mjs';
 import { turnOf } from '../shared/turns.js';
+import { isMarked, readable, toBeDeleted } from '../shared/forget.js';
 import { buildPrompt } from './prompts.mjs';
 import { isDismissed } from '../shared/annotations.js';
 
@@ -48,6 +49,12 @@ const said = (v, max, what) => {
 
 /** @param {{ model: object, clock?: () => number, callsPerMinute?: number }} o */
 export function createAgents({ model, clock = Date.now, callsPerMinute = CALLS_PER_MINUTE }) {
+  /** The map as an agent reads it: without items marked for deletion (#641 LIFE-11); `all` keeps them, to say so when one is named. */
+  const readMap = async (projectId) => {
+    const data = await model.projects.getWithNodes(projectId);
+    return data && { ...data, all: data.nodes, nodes: readable(data.nodes) };
+  };
+
   const iso = (ms = clock()) => new Date(ms).toISOString();
   const lastWritten = new Map(); // agent → when its seen row was last written by this instance
 
@@ -132,7 +139,7 @@ export function createAgents({ model, clock = Date.now, callsPerMinute = CALLS_P
     const built = builtWith == null || builtWith === '' ? null : said(builtWith, 300, 'built_with');
     if (built && pull === null) throw new ValidationError('built_with: name the pull_request it built');
     for (let attempt = 0; attempt < 3; attempt++) {
-      const [data, { live }, report] = await Promise.all([model.projects.getWithNodes(projectId), liveClaims(projectId), model.coverage.get(projectId)]);
+      const [data, { live }, report] = await Promise.all([readMap(projectId), liveClaims(projectId), model.coverage.get(projectId)]);
       const othersHold = new Map([...live].filter(([, c]) => c.owner !== agent.id));
       let wanted;
       if (!behaviours.length) {
@@ -153,7 +160,7 @@ export function createAgents({ model, clock = Date.now, callsPerMinute = CALLS_P
           const node = data.nodes.find((n) => behavioursOf(n).some((b) => b.id === id));
           if (node && !isFinished(node)) mine.add(id);
         }
-        wanted = placeBehaviours(data.nodes, behaviours.map(String), data.project?.tested, mine, report);
+        wanted = placeBehaviours(data.all, behaviours.map(String), data.project?.tested, mine, report);
         const held = holders(behaviours, othersHold);
         if (held.length) throw new Refused(`Already claimed: ${held.map((h) => `${h.behaviour} by ${h.agent} until ${h.until}`).join('; ')}`, { held_by: held });
       }
@@ -181,7 +188,9 @@ export function createAgents({ model, clock = Date.now, callsPerMinute = CALLS_P
   }
 
   /** Each named behaviour's item, if it is work an agent may claim, or a refusal saying why not. */
-  function placeBehaviours(nodes, ids, tested = [], mine = new Set(), report = null) {
+  function placeBehaviours(all, ids, tested = [], mine = new Set(), report = null) {
+    const nodes = readable(all); // an item marked for deletion is never work, and says so when named (#641 LIFE-11, LIFE-13)
+    const marked = all.filter(isMarked);
     const byId = new Map(nodes.map((n) => [n.id, n]));
     const owned = ownedByChildren(nodes); // a behaviour with a child issue of its own is claimed there
     const out = [];
@@ -194,7 +203,10 @@ export function createAgents({ model, clock = Date.now, callsPerMinute = CALLS_P
       // A retired copy (closed as not planned) keeps its old text, so the live item that holds the same ID comes first.
       const holders = nodes.filter((n) => behavioursOf(n).some((b) => b.id === id) && !owned.get(n.id)?.has(id));
       const node = holders.find((n) => n.status !== 'rejected') ?? holders[0];
-      if (!node) throw new Refused(`${asked} isn't a behaviour on the map`);
+      if (!node) {
+        const going = marked.find((n) => keyOf(n) === `issue-${number}` || behavioursOf(n).some((b) => b.id === asked));
+        throw new Refused(going ? `${asked} is in ${going.title}: ${toBeDeleted(going)}` : `${asked} isn't a behaviour on the map`);
+      }
       // Work is only added to a behaviour that is saved, so nothing is ever claimed under a key the store hasn't given (BEH-07).
       if (node.sync === 'unsaved' && keyOf(node).startsWith('node-')) throw new Refused(`${node.title} isn't saved yet: save it first, so its store ID is what the work names`);
       // A done item's behaviour whose proof now fails is work again (#21 PROVEN-07).
@@ -217,7 +229,7 @@ export function createAgents({ model, clock = Date.now, callsPerMinute = CALLS_P
    * all claimed or gone, isn't waiting.
    */
   async function buildRequests(projectId, { nodes, live } = {}) {
-    nodes ??= (await model.projects.getWithNodes(projectId)).nodes;
+    nodes ??= (await readMap(projectId)).nodes;
     live ??= (await liveClaims(projectId)).live;
     const byKey = new Map(nodes.map((n) => [keyOf(n), n]));
     const out = [];
@@ -289,7 +301,7 @@ export function createAgents({ model, clock = Date.now, callsPerMinute = CALLS_P
    * unclaimed, each work an agent could claim. A refusal says why not.
    */
   async function planBuild(projectId, { item, behaviours = [] }) {
-    const data = await model.projects.getWithNodes(projectId);
+    const data = await readMap(projectId);
     const node = data.nodes.find((n) => keyOf(n) === item);
     if (!node) throw new ValidationError(`${item} isn't on the map`);
     const { live } = await liveClaims(projectId);
@@ -299,7 +311,7 @@ export function createAgents({ model, clock = Date.now, callsPerMinute = CALLS_P
     if (!ids.length) throw new Refused(`${node.title} has no behaviours that are new and unclaimed, so there is nothing to build`);
     const stray = ids.filter((id) => !behavioursOf(node).some((b) => b.id === id));
     if (stray.length) throw new Refused(`${stray.join(', ')} ${stray.length === 1 ? "isn't a behaviour" : "aren't behaviours"} of ${node.title}`);
-    placeBehaviours(data.nodes, ids, data.project?.tested);
+    placeBehaviours(data.all, ids, data.project?.tested);
     const held = holders(ids, live);
     if (held.length) throw new Refused(`Already being coded: ${held.map((h) => `${h.behaviour} by ${h.agent}`).join('; ')}`, { held_by: held });
     return { item, title: node.title, behaviours: ids, data, node, live, own };
@@ -409,7 +421,7 @@ export function createAgents({ model, clock = Date.now, callsPerMinute = CALLS_P
    * One already being applied in an open refinement is nobody else's.
    */
   async function answersToApply(projectId, { nodes, changesets } = {}) {
-    [nodes, changesets] = await Promise.all([nodes ?? model.projects.getWithNodes(projectId).then((d) => d.nodes), changesets ?? model.changesets.list(projectId)]);
+    [nodes, changesets] = await Promise.all([nodes ?? readMap(projectId).then((d) => d.nodes), changesets ?? model.changesets.list(projectId)]);
     const open = new Set(changesets.filter((cs) => cs.status === 'open').map((cs) => cs.id));
     const agentIds = new Set((await model.agents.list(projectId)).map((a) => a.id));
     const byKey = new Map(nodes.map((n) => [keyOf(n), n]));
@@ -428,7 +440,7 @@ export function createAgents({ model, clock = Date.now, callsPerMinute = CALLS_P
   async function applyAnswers(projectId, changeset, item, { answers = [], ready } = {}) {
     if (!answers.length && ready == null) return {};
     if (!item) throw new Refused('Nothing is proposed for this item, so it applies no answer');
-    const { nodes } = await model.projects.getWithNodes(projectId);
+    const { nodes } = await readMap(projectId);
     const questions = await questionsOnMap(model, projectId, nodes, item.key);
     const live = new Set((await model.changesets.list(projectId)).filter((cs) => cs.status === 'open').map((cs) => cs.id));
     const taken = [];
@@ -463,7 +475,7 @@ export function createAgents({ model, clock = Date.now, callsPerMinute = CALLS_P
     const mine = rows.filter((r) => (!r.agentId || r.agentId === agent.id) && (free(r) || r.deliveredTo === agent.id));
     const handing = mine.filter(free);
     if (fresh && !handing.length) return [];
-    const { nodes } = await model.projects.getWithNodes(projectId);
+    const { nodes } = await readMap(projectId);
     const out = [];
     for (const r of fresh ? handing : mine) {
       if (r.kind === 'edit') {
@@ -562,7 +574,7 @@ export function createAgents({ model, clock = Date.now, callsPerMinute = CALLS_P
     const self = (await model.agents.get(projectId, agent.id)) ?? agent;
     const last = self.lastStandup;
     const me = `${agent.name} (${agent.id})`;
-    const data = await model.projects.getWithNodes(projectId);
+    const data = await readMap(projectId);
     const { live, expired } = await liveClaims(projectId);
     const mine = [...live.values()].filter((c) => c.owner === agent.id);
     const [comments, changesets, pending, actions] = await Promise.all([

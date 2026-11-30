@@ -18,6 +18,7 @@ import { questionId, questionsIn, withAnswer, withQuestion } from '../shared/que
 import { addresseesOf } from './notes.mjs';
 import { byAgent, turnOf } from '../shared/turns.js';
 import { createAgents } from './agents.mjs';
+import { deleteAtFrom, forgetDue, isMarked, toBeDeleted, withoutMention } from '../shared/forget.js';
 import { createMcp } from './mcp.mjs';
 import { behavioursOf, childrenOf, isFinished, keyOf, missingOf, nextWork } from './work.mjs';
 import { VOCABULARY, duplicateIds, pairKey, textHash, vocabularyDrift } from '../shared/coherence.js';
@@ -467,6 +468,9 @@ export function createApi({ model, accessKey = '', fetchImpl = fetch, log = cons
         if (patch.kind === 'project') delete patch.kind;
         if (typeof patch.body === 'string') patch.body = (await numberNew(model, pid, { markdown: patch.body, title: patch.title ?? current.title, nodes })).markdown; // #13 ADOPT-11
         if (patch.links) {
+          // A link to an item marked for deletion would point at a hole in a week (#641 LIFE-13).
+          const going = nodes.find((n) => isMarked(n) && patch.links.some((l) => l.to === n.id) && !current.links?.some((l) => l.to === n.id));
+          if (going) throw new HttpError(409, `${going.title}: ${toBeDeleted(going)}`);
           const known = new Set(nodes.map((n) => n.id));
           patch.links = patch.links.filter((l) => known.has(l.to) && l.to !== nid);
         }
@@ -489,6 +493,45 @@ export function createApi({ model, accessKey = '', fetchImpl = fetch, log = cons
         if (!nodes.some((n) => n.id === nid)) throw new HttpError(404, 'Node not found');
         const { deleted, updated } = await removeNodes(pid, nodes, new Set(subtreeIds(nodes, nid)));
         return { deleted, updated, project: await model.projects.get(project.id) };
+      },
+    ],
+
+    [
+      'POST',
+      /^\/api\/projects\/([\w-]+)\/nodes\/([\w-]+)\/delete$/,
+      // Mark an archived item for deletion (#641): nothing reads it from now (LIFE-11), its links go and the mentions of it in
+      // other items' text are proposed for removal in one refinement (LIFE-12), and in a week Overworld forgets it (LIFE-14).
+      async ({ params: [pid, nid] }) => {
+        const { project, nodes } = await loadProject(pid);
+        const node = nodes.find((n) => n.id === nid);
+        if (!node) throw new HttpError(404, 'Node not found');
+        if (node.status !== 'rejected') throw new HttpError(409, 'Only an archived item can be marked for deletion: archive it first');
+        if (isMarked(node)) return { node, updated: [], changeset: null };
+        const now = new Date(clock()).toISOString();
+        const marked = { ...node, links: [], deleteAt: deleteAtFrom(clock()), updatedAt: now };
+        const updated = nodes
+          .filter((n) => n.id !== nid && n.links?.some((l) => l.to === nid))
+          .map((n) => ({ ...n, links: n.links.filter((l) => l.to !== nid), updatedAt: now }));
+        await model.nodes.put(pid, [marked, ...updated]);
+        const number = issueOf(node)?.number;
+        let changeset = null;
+        if (number) {
+          const items = nodes
+            .filter((n) => n.id !== nid && n.id !== ROOT_ID && !n.refinement && !isMarked(n) && n.status !== 'rejected')
+            .map((n) => {
+              const base = editableOf(n);
+              const markdown = withoutMention(base.markdown, number, node.title);
+              return markdown == null ? null : { key: itemKeyOf(n), nodeTitle: n.title, base, after: { ...base, markdown }, at: now };
+            })
+            .filter(Boolean);
+          if (items.length) {
+            const scope = nodes.find((n) => n.id === ROOT_ID);
+            changeset = { id: newId(), scopeId: scope.id, scopeTitle: scope.title, status: 'open', author: 'Overworld', report: true, items, createdAt: now, updatedAt: now };
+            await model.changesets.put(pid, changeset);
+          }
+        }
+        await touchProject(project, nodes.map((n) => (n.id === nid ? marked : (updated.find((u) => u.id === n.id) ?? n))));
+        return { node: marked, updated, changeset };
       },
     ],
 
@@ -1154,15 +1197,17 @@ export function createApi({ model, accessKey = '', fetchImpl = fetch, log = cons
       /^\/api\/projects\/([\w-]+)\/refresh$/,
       // Map the project from its store again, in place: same project, same link, today's code and items.
       async ({ params: [pid], body }) => {
-        const { project } = await loadProject(pid);
+        const { project, nodes: old } = await loadProject(pid);
         const store = stores.forProject(project);
         if (!store) throw new ValidationError('only projects imported from a store can be refreshed');
         const data = await store.mapAgain({ token: body?.token || undefined, previous: project });
         const kept = keepPending(data.nodes, await model.nodes.pending(pid), store);
-        await model.nodes.replace(pid, kept.nodes);
-        const updated = await touchProject(project, kept.nodes, data.project);
+        // What the store doesn't know: items marked for deletion, and those forgotten (#641 LIFE-14, LIFE-15).
+        const known = forgetDue({ fresh: kept.nodes, old, forgotten: project.forgotten, now: clock() });
+        await model.nodes.replace(pid, known.nodes);
+        const updated = await touchProject(project, known.nodes, { ...data.project, forgotten: known.forgotten });
         await model.links.link(store.key, pid);
-        return { project: updated, nodes: kept.nodes };
+        return { project: updated, nodes: known.nodes };
       },
     ],
 
@@ -1233,8 +1278,10 @@ export function createApi({ model, accessKey = '', fetchImpl = fetch, log = cons
       'GET',
       /^\/api\/projects\/([\w-]+)\/vectors$/,
       async ({ params: [pid], query }) => {
-        await loadProjectHead(pid);
-        const all = await model.vectors.list(pid);
+        const { nodes } = await loadProject(pid);
+        // An item marked for deletion is never found by meaning again (#641 LIFE-11).
+        const marked = new Set(nodes.filter(isMarked).map(itemKeyOf));
+        const all = (await model.vectors.list(pid)).filter((v) => !marked.has(v.item));
         const after = String(query?.after ?? '');
         const from = after ? all.findIndex((v) => `${v.item}:${v.behaviourId}` > after) : 0;
         const page = from < 0 ? [] : all.slice(from, from + VECTOR_PAGE);

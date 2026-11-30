@@ -8,6 +8,7 @@ import { APP_NAME } from '../shared/brand.js';
 import { ROOT_ID, ValidationError } from '../shared/schema.js';
 import { compareItems, editableOf, parseIssue, sectionText } from '../shared/issue-shape.js';
 import { turnOf } from '../shared/turns.js';
+import { isMarked, readable, toBeDeleted } from '../shared/forget.js';
 import { Refused, buildOf, noteOf as addressedOf } from './agents.mjs';
 import { awaitsApplying, questionsOnMap } from './answers.mjs';
 import { isOpen, threadsOf, toAgent, whereOf } from '../shared/annotations.js';
@@ -73,15 +74,21 @@ export function createMcp({ model, agents, call, log = console }) {
   async function mapOf(pid) {
     const data = await model.projects.getWithNodes(pid);
     if (!data) throw Object.assign(new Error('Project not found'), { status: 404 });
-    return data;
+    // An item marked for deletion is never shown to an agent (#641 LIFE-11); `marked` lets find() say so when one is named.
+    return { ...data, nodes: readable(data.nodes), marked: data.nodes.filter(isMarked) };
   }
 
-  function find(nodes, where) {
+  function find(nodes, where, marked = []) {
     const key = String(where ?? '').trim();
-    const node = !key ? nodes.find((n) => n.id === ROOT_ID) : (nodes.find((n) => n.id === key) ?? nodes.find((n) => keyOf(n) === key) ?? (/^#?\d+$/.test(key) ? nodes.find((n) => keyOf(n) === `issue-${key.replace('#', '')}`) : null));
-    if (!node) throw new ValidationError(`No place called ${key} on the map`);
+    const named = (list) => (!key ? list.find((n) => n.id === ROOT_ID) : (list.find((n) => n.id === key) ?? list.find((n) => keyOf(n) === key) ?? (/^#?\d+$/.test(key) ? list.find((n) => keyOf(n) === `issue-${key.replace('#', '')}`) : null)));
+    const node = named(nodes);
+    if (!node) {
+      const going = named(marked);
+      throw new ValidationError(going ? `${going.title}: ${toBeDeleted(going)}` : `No place called ${key} on the map`);
+    }
     return node;
   }
+  const findIn = (data, where) => find(data.nodes, where, data.marked);
 
   /** Each node's rolled-up counts, worked out once, bottom up. */
   function rollups(nodes, live) {
@@ -156,8 +163,8 @@ export function createMcp({ model, agents, call, log = console }) {
       description: 'An area of the map and what is directly inside it, each with its title, summary, state and counts: the zoom people get.',
       input: { place },
       async run({ pid }, args) {
-        const { nodes } = await mapOf(pid);
-        const node = find(nodes, args.place);
+        const { nodes, marked } = await mapOf(pid);
+        const node = find(nodes, args.place, marked);
         const counts = rollups(nodes, (await agents.liveClaims(pid)).live);
         const byId = new Map(nodes.map((n) => [n.id, n]));
         const path = [];
@@ -193,8 +200,8 @@ export function createMcp({ model, agents, call, log = console }) {
       input: { issue: { ...place, description: 'The issue: issue-12, 12, or a node id.' } },
       required: ['issue'],
       async run({ pid }, args) {
-        const { project, nodes } = await mapOf(pid);
-        const node = find(nodes, args.issue);
+        const { project, nodes, marked } = await mapOf(pid);
+        const node = find(nodes, args.issue, marked);
         const key = keyOf(node);
         const byId = new Map(nodes.map((n) => [n.id, n]));
         const { live } = await agents.liveClaims(pid);
@@ -254,8 +261,8 @@ export function createMcp({ model, agents, call, log = console }) {
       input: { issue: { ...place, description: 'The issue: issue-12, 12, or a node id.' }, behaviours: ids('Behaviour IDs to sketch; leave out for all of the issue\'s.') },
       required: ['issue'],
       async run({ pid }, args) {
-        const { project, nodes } = await mapOf(pid);
-        const node = find(nodes, args.issue);
+        const { project, nodes, marked } = await mapOf(pid);
+        const node = find(nodes, args.issue, marked);
         if (!isAdopted(node)) throw new Refused(`${node.title} is ${stateOf(node)}: its behaviours aren't adopted yet, so there is nothing to sketch a test for`);
         const own = behavioursOf(node).filter((b) => !b.fog).map((b) => b.id);
         const stray = list(args.behaviours).filter((id) => !own.includes(id));
@@ -292,7 +299,7 @@ export function createMcp({ model, agents, call, log = console }) {
       required: ['place', 'question'],
       changes: true,
       async run({ pid, agent }, args) {
-        const node = find((await mapOf(pid)).nodes, args.place);
+        const node = findIn(await mapOf(pid), args.place);
         const { question } = await api('POST', `/api/projects/${pid}/questions`, { itemKey: keyOf(node), text: String(args.question ?? ''), author: author(agent), agentId: agent.id });
         return { question: question.id, place: keyOf(node), title: node.title };
       },
@@ -303,7 +310,7 @@ export function createMcp({ model, agents, call, log = console }) {
       input: { place },
       changes: true,
       async run({ pid, agent }, args) {
-        const node = find((await mapOf(pid)).nodes, args.place);
+        const node = findIn(await mapOf(pid), args.place);
         const mine = (await model.changesets.list(pid)).find((cs) => cs.status === 'open' && cs.scopeId === node.id && cs.author === author(agent));
         const cs = mine ?? (await api('POST', `/api/projects/${pid}/changesets`, { scopeId: node.id, author: author(agent) })).changeset;
         return { refinement: cs.id, scope: { key: keyOf(node), title: node.title }, items: cs.items.map((it) => it.key) };
@@ -333,9 +340,9 @@ export function createMcp({ model, agents, call, log = console }) {
         if (args.item == null) {
           // A new item arrives in the refinement the same way a person's does (NEW-05).
           if (args.parent == null) throw new ValidationError('Give the item to change, or a parent and kind for a new one');
-          const parent = find((await mapOf(pid)).nodes, args.parent);
+          const parent = findIn(await mapOf(pid), args.parent);
           node = (await api('POST', `/api/projects/${pid}/changesets/${cid}/new`, { parentId: parent.id, kind: args.kind, title: args.title, markdown: args.markdown })).node;
-        } else node = find((await mapOf(pid)).nodes, args.item);
+        } else node = findIn(await mapOf(pid), args.item);
         const current = editableOf(node);
         const before = await model.changesets.get(pid, String(args.refinement));
         const pending = before?.items.find((it) => it.key === keyOf(node))?.after ?? current;
@@ -374,8 +381,8 @@ export function createMcp({ model, agents, call, log = console }) {
       input: { item: { ...place, description: 'The item: issue-12, 12, or a node id. Leave out for what is addressed to you.' } },
       async run({ pid, agent }, args) {
         if (args.item == null) return { addressed_to_you: (await agents.addressed(pid, agent, { fresh: false })).map(addressedOf) };
-        const { nodes } = await mapOf(pid);
-        const node = find(nodes, args.item);
+        const { nodes, marked } = await mapOf(pid);
+        const node = find(nodes, args.item, marked);
         const comments = await model.comments.list(pid, keyOf(node));
         const open = threadsOf(comments).filter((t) => isOpen(t.root));
         const photos = new Map((await model.photos.list(pid, keyOf(node))).map((p) => [p.id, p]));
@@ -412,7 +419,7 @@ export function createMcp({ model, agents, call, log = console }) {
       required: ['item', 'text'],
       changes: true,
       async run({ pid, agent }, args) {
-        const node = find((await mapOf(pid)).nodes, args.item);
+        const node = findIn(await mapOf(pid), args.item);
         const anchor = args.behaviour ? { on: 'behaviour', behaviour: String(args.behaviour), ...(args.refinement ? { refinement: String(args.refinement) } : {}) } : args.section ? { on: 'section', section: String(args.section) } : { on: 'place' };
         const { comment } = await api('POST', `/api/projects/${pid}/comments`, { itemKey: keyOf(node), anchor, text: String(args.text ?? ''), author: author(agent), fromAgent: agent.id });
         return { annotation: comment.id, item: keyOf(node), on: whereOf(comment.anchor) };
@@ -431,7 +438,7 @@ export function createMcp({ model, agents, call, log = console }) {
       required: ['annotation', 'item', 'text'],
       changes: true,
       async run({ pid, agent }, args) {
-        const node = find((await mapOf(pid)).nodes, args.item);
+        const node = findIn(await mapOf(pid), args.item);
         const body = { itemKey: keyOf(node), replyTo: String(args.annotation), text: String(args.text ?? ''), author: author(agent), fromAgent: agent.id, ...(args.refinement ? { refinement: String(args.refinement) } : {}) };
         const { comment } = await api('POST', `/api/projects/${pid}/comments`, body);
         return { replied: comment.id, annotation: comment.replyTo, item: keyOf(node) };
@@ -449,7 +456,7 @@ export function createMcp({ model, agents, call, log = console }) {
       required: ['annotation', 'item'],
       changes: true,
       async run({ pid, agent }, args) {
-        const node = find((await mapOf(pid)).nodes, args.item);
+        const node = findIn(await mapOf(pid), args.item);
         const { comment } = await api('POST', `/api/projects/${pid}/comments/${keyOf(node)}/${encodeURIComponent(String(args.annotation))}/dismiss`, { by: author(agent), ...(args.note ? { note: String(args.note) } : {}) });
         return { dismissed: comment.id, item: keyOf(node), by: comment.dismissed.by };
       },
@@ -468,7 +475,7 @@ export function createMcp({ model, agents, call, log = console }) {
       required: ['item'],
       changes: true,
       async run({ pid, agent, origin }, args) {
-        const node = find((await mapOf(pid)).nodes, args.item);
+        const node = findIn(await mapOf(pid), args.item);
         const body = { itemKey: keyOf(node), by: author(agent), source: args.source === 'browser' ? 'browser' : 'agent', ...(args.caption ? { caption: String(args.caption) } : {}), ...(args.replaces ? { replaces: String(args.replaces) } : {}) };
         if (!args.data) {
           const { upload, expires } = await api('POST', `/api/projects/${pid}/photos/uploads`, body);
@@ -485,7 +492,7 @@ export function createMcp({ model, agents, call, log = console }) {
       input: { item: { ...place, description: 'The item: issue-12, 12, or a node id.' }, photo: { type: 'string', description: 'The photo id.' } },
       required: ['item', 'photo'],
       async run({ pid }, args) {
-        const node = find((await mapOf(pid)).nodes, args.item);
+        const node = findIn(await mapOf(pid), args.item);
         const photo = await model.photos.get(pid, { itemKey: keyOf(node), id: String(args.photo ?? '') });
         if (!photo) throw new ValidationError(`No screenshot ${args.photo} in the Photos of ${keyOf(node)}`);
         const pins = threadsOf(await model.comments.list(pid, keyOf(node))).filter((t) => isOpen(t.root) && t.root.anchor?.photo === photo.id);
@@ -513,7 +520,7 @@ export function createMcp({ model, agents, call, log = console }) {
       required: ['item', 'photo', 'x', 'y', 'text'],
       changes: true,
       async run({ pid, agent }, args) {
-        const node = find((await mapOf(pid)).nodes, args.item);
+        const node = findIn(await mapOf(pid), args.item);
         const anchor = { on: 'image', photo: String(args.photo ?? ''), x: args.x, y: args.y, ...(args.w != null || args.h != null ? { w: args.w, h: args.h } : {}) };
         const { comment } = await api('POST', `/api/projects/${pid}/comments`, { itemKey: keyOf(node), anchor, text: String(args.text ?? ''), author: author(agent), fromAgent: agent.id });
         return { pinned: comment.id, item: keyOf(node), photo: comment.anchor.photo };

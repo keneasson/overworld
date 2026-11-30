@@ -13,6 +13,7 @@ import { Matches } from './components/Matches.jsx';
 import { Report } from './components/Report.jsx';
 import { search, similarTo } from './model/search.js';
 import { behaviourVectors, loadEmbedder } from './model/embedder.js';
+import { toBeDeleted } from '@shared/forget.js';
 import { openLive } from './live.js';
 import { findList } from './model/find.js';
 import { useItemEditing } from './editor/useItemEditing.js';
@@ -810,6 +811,38 @@ export function App() {
     window.addEventListener('pointerup', up);
   };
 
+  // An archived item comes back (#641 LIFE-10): open again as an Idea, written to GitHub at once.
+  async function reopen(node) {
+    setBusy(true);
+    try {
+      const { node: next } = await api.patchNode(data.project.id, node.id, { status: 'idea' });
+      replaceNodes((ns) => ns.map((n) => (n.id === next.id ? next : n)));
+      await api.save(data.project.id, [itemKeyOf(next)]);
+      toast(`Reopened “${node.title}” on GitHub`);
+    } catch (err) {
+      fail(err);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  // Marked for deletion (#641 LIFE-11, LIFE-12): its links go at once, and mentions of it elsewhere wait in Review to adopt.
+  async function markForDeletion(node) {
+    setBusy(true);
+    try {
+      const { node: next, updated, changeset } = await api.markForDeletion(data.project.id, node.id);
+      const changed = new Map([next, ...updated].map((n) => [n.id, n]));
+      replaceNodes((ns) => ns.map((n) => changed.get(n.id) ?? n));
+      if (changeset) editing.reloadRefinements();
+      const mentions = changeset?.items.length ?? 0;
+      toast(`${toBeDeleted(next)}${mentions ? `. ${mentions} item${mentions === 1 ? ' mentions' : 's mention'} it: removing those is in Review` : ''}`);
+    } catch (err) {
+      fail(err);
+    } finally {
+      setBusy(false);
+    }
+  }
+
   async function patch(node, fields) {
     try {
       const { node: next } = await api.patchNode(data.project.id, node.id, fields);
@@ -1041,6 +1074,8 @@ export function App() {
                   onFly={(id) => mapRef.current?.flyTo(id)}
                   onAdd={add}
                   onPatch={(fields) => patch(selected, fields)}
+                  onReopen={reopen}
+                  onMarkForDeletion={markForDeletion}
                   onDelete={remove}
                   onClose={closePanel}
                   onDocFocus={mobile ? () => setSheetFull(true) : undefined}

@@ -59,6 +59,7 @@ export const api = {
   createNode: (pid, node) => request('POST', `/api/projects/${pid}/nodes`, { node }),
   patchNode: (pid, id, patch) => request('PATCH', `/api/projects/${pid}/nodes/${id}`, patch),
   deleteNode: (pid, id) => request('DELETE', `/api/projects/${pid}/nodes/${id}`),
+  markForDeletion: (pid, id) => request('POST', `/api/projects/${pid}/nodes/${id}/delete`),
   importJson: (data) => request('POST', '/api/import/json', data),
   importGithub: (body) => request('POST', '/api/import/github', body),
   refreshGithub: (id, body) => request('POST', `/api/projects/${id}/refresh`, body),

@@ -95,7 +95,7 @@ async function harness(kind, { strict = false, budget } = {}) {
     const app = fakeApp(shop, clock);
     const stores = createStores({ githubApp: app, fetchImpl: shop.fetch });
     const sync = syncWith(stores);
-    const api = createApi({ model, accessKey: 'k', fetchImpl: shop.fetch, sync, stores, webhookSecret: async () => SECRET, log: { error() {} } });
+    const api = createApi({ model, accessKey: 'k', fetchImpl: shop.fetch, sync, stores, webhookSecret: async () => SECRET, log: { error() {} }, clock });
     const call = (method, path, body, headers = { 'x-projectmap-key': 'k' }) => api({ method, path, body, headers, rawBody: body == null ? null : JSON.stringify(body) });
     const { project } = (await call('POST', '/api/import/github', { repo: REPO })).body;
     const gh = (n) => shop.issues.find((i) => i.number === n);
@@ -126,6 +126,7 @@ async function harness(kind, { strict = false, budget } = {}) {
       notify: (n) => deliver('issues', { action: 'edited', issue: structuredClone(gh(n)), repository: { full_name: REPO } }),
       notifyStarted: (n) => deliver('pull_request', { action: 'opened', pull_request: { number: 99, state: 'open', title: 'Work', body: `Closes #${n}` }, repository: { full_name: REPO } }),
       add: (n, title, markdown) => shop.issues.push(shop.issue(n, title, markdown)),
+      archiveInStore: (n, archived = true) => Object.assign(gh(n), archived ? { state: 'closed', state_reason: 'not_planned' } : { state: 'open', state_reason: 'reopened' }),
     };
   } else {
     const shop = fakeShop();
@@ -135,7 +136,7 @@ async function harness(kind, { strict = false, budget } = {}) {
     const mem = memoryStore(seed, { clock });
     const stores = { forProject: (p) => (p?.store === 'memory' ? mem : null) };
     const sync = syncWith(stores);
-    const api = createApi({ model, accessKey: 'k', sync, stores, log: { error() {} } });
+    const api = createApi({ model, accessKey: 'k', sync, stores, log: { error() {} }, clock });
     const call = (method, path, body, headers = { 'x-projectmap-key': 'k' }) => api({ method, path, body, headers });
     const pid = 'memory-project';
     const { nodes } = await mem.mapAgain();
@@ -158,6 +159,7 @@ async function harness(kind, { strict = false, budget } = {}) {
       notify: (n) => sync.onEvents(mem.key, [{ type: 'changed', ref: `M-${n}`, item: structuredClone(mem.items.get(`M-${n}`)) }]),
       notifyStarted: (n) => sync.onEvents(mem.key, [{ type: 'started', ref: `M-${n}` }]),
       add: (n, title, markdown) => mem.items.set(`M-${n}`, { ref: `M-${n}`, title, markdown, status: 'planned', hidden: null, epic: false }),
+      archiveInStore: (n, archived = true) => Object.assign(mem.items.get(`M-${n}`), { status: archived ? 'rejected' : 'planned' }),
     };
   }
 
@@ -404,6 +406,40 @@ const behaviours = [
 
       const [again] = await h.sync.reconcile();
       assert.deepEqual([again.added, again.changed, again.removed], [[], [], []], 'once they agree, there is nothing to fix');
+    },
+  ],
+  [
+    'LIFE-10 LIFE-14 LIFE-15 an archived item reopens in the store; one marked for deletion is forgotten after its week while the store keeps it closed, and comes back when reopened there',
+    {},
+    async (h) => {
+      h.archiveInStore(5);
+      await h.sync.reconcile();
+      assert.deepEqual([(await h.nodeOf(5)).status, (await h.nodeOf(8)).status], ['rejected', 'rejected']);
+
+      // LIFE-10: Reopen is a change of state, saved to the store at once.
+      await h.call('PATCH', `/api/projects/${h.pid}/nodes/${h.nodeId(8)}`, { status: 'idea' });
+      await h.save([h.key(8)]);
+      await h.sync.drain(h.pid);
+      assert.notEqual(h.stored(8).status, 'rejected', 'open in the store again');
+
+      // LIFE-14
+      const marked = await h.call('POST', `/api/projects/${h.pid}/nodes/${h.nodeId(5)}/delete`);
+      assert.equal(marked.status, 200, JSON.stringify(marked.body));
+      await h.sync.reconcile();
+      assert.ok((await h.nodeOf(5))?.deleteAt, 'within its week it stays, marked, through a reconciliation');
+      h.later(8 * 24 * 60);
+      await h.sync.reconcile();
+      assert.equal(await h.nodeOf(5), undefined, 'forgotten');
+      assert.equal(h.stored(5).status, 'rejected', 'the store keeps it, closed');
+      assert.equal(h.app.writes().filter((w) => w.endsWith(' 5')).length, 0, 'and nothing was written to it');
+      await h.sync.reconcile();
+      assert.equal(await h.nodeOf(5), undefined, 'it never comes back on its own');
+
+      // LIFE-15
+      h.archiveInStore(5, false);
+      await h.sync.reconcile();
+      const back = await h.nodeOf(5);
+      assert.ok(back && back.status !== 'rejected' && !back.deleteAt, 'reopened in the store, it is on the map again');
     },
   ],
   [
