@@ -9,7 +9,7 @@ import { nextWork, behavioursOf, blockersOf, brokenOf, isFinished, isWork, keyOf
 import { awaitsApplying, promptOf, questionsOnMap } from './answers.mjs';
 import { openQuestions } from './engine/lifecycle.mjs';
 import { editPrompt, notePrompt } from './notes.mjs';
-import { turnOf } from '../shared/turns.js';
+import { awaitsAgent } from '../shared/turns.js';
 import { isMarked, readable, toBeDeleted } from '../shared/forget.js';
 import { buildPrompt } from './prompts.mjs';
 import { isDismissed } from '../shared/annotations.js';
@@ -483,7 +483,7 @@ export function createAgents({ model, clock = Date.now, callsPerMinute = CALLS_P
         const cs = await model.changesets.get(projectId, r.changeset);
         const item = cs?.status === 'open' ? cs.items.find((it) => it.key === r.itemKey) : null;
         // Shared with Done, it reaches an agent too, until one has looked (Ken, 2026-11-28: agents are authors like anyone).
-        if (!item || (turnOf(cs, item) !== 'agent' && !(item.handed && !item.looked))) {
+        if (!item || !awaitsAgent(cs, item)) {
           await model.inbox.delete(projectId, r.id);
           continue;
         }

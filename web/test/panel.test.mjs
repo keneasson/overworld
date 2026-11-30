@@ -201,7 +201,7 @@ test('ADOPT-05 ADOPT-17 ADOPT-18 a refinement is read in the item itself: each c
   assert.doesNotMatch(doc, /data-change="section:Acceptance"/, "an edit made since isn't the refinement's");
 });
 
-test('ADOPT-21 a person\'s own change shows as with an agent, not as a decision, with a small way out, until an agent marks it ready', async () => {
+test('ADOPT-21 a person\'s shared change is there to adopt or refine at once, never waiting on an agent; only their own unfinished version is theirs alone', async () => {
   const { Details } = await import('../src/components/Panel.jsx');
   const base = { title: 'Numbers', markdown: 'Part of #1\n\n## Why\n\nIds.\n\n## Behaviours\n\n- ID-01 Given a new behaviour, when saved, then it gets the next number.\n\n## Open questions\n\nNone\n' };
   const after = { title: 'Numbers', markdown: base.markdown.replace('next number.', 'next number. (Question - why not reserve a hash?)') };
@@ -217,19 +217,13 @@ test('ADOPT-21 a person\'s own change shows as with an agent, not as a decision,
     for await (const chunk of prelude) html += Buffer.from(chunk).toString();
     return /<div class="refinement-review"[\s\S]*$/.exec(html)[0];
   };
-  const waiting = await show({});
-  assert.match(waiting, /Sent to an agent · waiting/);
-  assert.doesNotMatch(waiting, /class="primary"|Decline<!-- -->/, 'no Adopt or Decline offered');
-  assert.match(waiting, /aria-label="More"/, 'a small menu, with Adopt as is in it');
-  assert.match(await show({ looked: { by: 'Builder (a1b2c)', at: new Date().toISOString() } }), /An agent answered · not ready yet/);
-  const ready = await show({ looked: { by: 'Builder (a1b2c)', at: new Date().toISOString() }, readyForAdoption: ['ID-01'] });
-  assert.match(ready, /<\/svg> Adopt<\/button>/, 'Adopt is offered once an agent marks it ready');
-  assert.doesNotMatch(ready, /Sent to an agent/);
-  // Your own change, still in the editor as your open refinement, says the same while you keep editing it.
-  const { prelude } = await prerender(h(Details, { node: t.byId.get('p'), tree: t, lens: LENSES[0], editing: editing({ changeset: { id: 'k1', author: 'Ken', status: 'open', items: [{ key: key(20), base, after }] }, drafts: new Map([[key(20), after]]) }), onPick: () => {}, onFly: () => {}, onAdd: () => {}, onPatch: () => {}, onDelete: () => {}, onClose: () => {}, onCopyLink: () => {} }));
-  let html = '';
-  for await (const chunk of prelude) html += Buffer.from(chunk).toString();
-  assert.match(html, /With an agent · waiting/, 'an older change, from before Done, still says so');
+  // No turn gates a person (Ken, 2026-11-29): shared, it has Adopt and Refine straight away, looked at by an agent or not.
+  for (const item of [{}, { handed: { at: new Date().toISOString() } }, { looked: { by: 'Builder (a1b2c)', at: new Date().toISOString() } }]) {
+    const html = await show(item);
+    assert.match(html, /<\/svg> Adopt<\/button>/, 'Adopt is offered');
+    assert.match(html, />Refine…</, 'and Refine');
+    assert.doesNotMatch(html, /Sent to an agent|not ready yet|With an agent/, 'nothing says to wait');
+  }
   // While you are still writing it, it is yours: Refine hands it over.
   const { prelude: p2 } = await prerender(h(Details, { node: t.byId.get('p'), tree: t, lens: LENSES[0], editing: editing({ changeset: { id: 'k1', author: 'Ken', status: 'open', items: [{ key: key(20), base, after, writing: true }] }, drafts: new Map([[key(20), after]]) }), onPick: () => {}, onFly: () => {}, onAdd: () => {}, onPatch: () => {}, onDelete: () => {}, onClose: () => {}, onCopyLink: () => {} }));
   let writing = '';

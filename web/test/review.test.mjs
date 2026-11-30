@@ -24,7 +24,7 @@ const proposal = (id, author, items) => ({ id, author, status: 'open', createdAt
 const changesets = [
   proposal('c1', 'Builder (a1b2c)', [{ key: 'issue-12', at: at(9), after: { title: 'Refunds', markdown: spec(['REF-01', 'REF-02']) }, readyForAdoption: ['REF-02'] }]),
   proposal('c2', 'Ana', [
-    // A person's own changes, which an agent has looked at and marked ready (#13 ADOPT-21).
+    // A person's own shared changes, waiting on nobody (#13 ADOPT-21).
     { key: 'issue-11', at: at(3), after: { title: 'Pay by card', markdown: spec(['PAY-01', 'PAY-02']).replace('then PAY-02 holds', 'then PAY-02 is kept') }, readyForAdoption: ['PAY-02'] },
     { key: 'issue-13', at: at(6), after: { title: 'Receipts', markdown: spec(['REC-01', 'REC-02']) }, readyForAdoption: ['REC-02'] },
   ]),
@@ -89,16 +89,13 @@ test('REVIEW-05 the Review lens takes On target\'s place, strongest where the ch
   assert.deepEqual(list, review.map((e) => e.node), 'its list is the Review list');
 });
 
-test('ADOPT-21 a person\'s own change waits on an agent, not on review, until an agent marks it ready', () => {
+test('ADOPT-21 a person\'s shared change waits on nobody: it is waiting for review at once, while their unfinished version is theirs alone', () => {
   const edit = { key: 'issue-14', at: at(2), after: { title: 'Invoices', markdown: spec(['INV-01']).replace('then INV-01 holds', 'then INV-01 holds (Question: why not a hash?)') } };
   const theirs = (item) => [proposal('k1', 'Ken', [item])];
-  assert.equal(turnOf(theirs(edit)[0], edit), 'agent', 'sent to an agent, waiting');
-  assert.deepEqual(waitingForReview({ changesets: theirs(edit), tree }), [], 'not waiting for anyone\'s review');
-  const answered = { ...edit, looked: { by: 'Builder (a1b2c)', at: at(3) } };
-  assert.equal(turnOf(theirs(answered)[0], answered), 'talking', 'an agent answered it, nothing ready yet');
-  assert.deepEqual(waitingForReview({ changesets: theirs(answered), tree }), []);
-  const ready = { ...answered, readyForAdoption: ['INV-01'] };
-  assert.equal(turnOf(theirs(ready)[0], ready), null, 'marked ready: there to adopt');
-  assert.deepEqual(waitingForReview({ changesets: theirs(ready), tree }).map((e) => e.key), ['issue-14']);
+  assert.equal(turnOf(theirs(edit)[0], edit), null, 'shared: there to adopt or refine');
+  assert.deepEqual(waitingForReview({ changesets: theirs(edit), tree }).map((e) => e.key), ['issue-14'], 'waiting for review at once, not for an agent');
+  const writing = { ...edit, writing: true };
+  assert.equal(turnOf(theirs(writing)[0], writing), 'writing');
+  assert.deepEqual(waitingForReview({ changesets: theirs(writing), tree }), [], 'still being written: nobody reviews it yet');
   assert.equal(turnOf(changesets[0], changesets[0].items[0]), null, 'an agent\'s own proposal is there to adopt as ever');
 });

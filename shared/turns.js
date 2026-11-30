@@ -6,17 +6,14 @@
 export const byAgent = (author) => /\s\(a[0-9a-f]{4}\)$/.test(String(author ?? ''));
 
 /**
- * Whose turn an item's change in a refinement is: 'writing' while a person is still editing it and hasn't said Refine,
- * 'agent' while a person's own change waits for an agent to look at it,
- * 'talking' once an agent has answered it without marking anything ready, and null when it is there to adopt or
- * decline (an agent's proposal, a new item, a bug report, or anything marked ready for adoption).
+ * Whose turn an item's change in a refinement is: 'writing' while a person is still writing their own version (only they see
+ * it until Done), and otherwise null: it is there for anyone to adopt or refine. No turn ever gates a person (Ken, 2026-11-29:
+ * a conversation, not a dictatorship): an agent refines a shared change, but nobody waits for it to.
  */
 export function turnOf(cs, item) {
   if (!cs || !item || item.new || cs.report || byAgent(cs.author)) return null;
-  // Still theirs: their edits are shared as they type, and nothing goes to an agent until they say Refine (Ken, 2026-11-28).
-  if (item.writing) return 'writing';
-  // Done: shared with everyone, to adopt or refine like anyone's proposal (Ken, 2026-11-28); agents hear of it too.
-  if (item.handed) return null;
-  if (item.readyForAdoption?.length) return null;
-  return item.looked ? 'talking' : 'agent';
+  return item.writing ? 'writing' : null;
 }
+
+/** A person's shared change that no agent has looked at yet: it is handed to one to refine (ADOPT-20), and blocks nobody. */
+export const awaitsAgent = (cs, item) => Boolean(cs && item && !item.new && !cs.report && !byAgent(cs.author) && !item.writing && !item.looked);
