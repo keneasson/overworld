@@ -146,3 +146,13 @@ test('LIFE-11 an item marked for deletion is never found by meaning, though its 
   assert.deepEqual(similarTo(meant, [1, 0, 0], vectors).map((r) => r.behaviour.id), ['LIVE-05']);
   assert.equal(search(meant, '#150')[0]?.node.title, '#150 Old copy', 'a person can still find it to copy its words');
 });
+
+test('FIND-01 / goes to search from the map, but never while someone is typing, in rich text (the item and comment boxes) included', async () => {
+  const { slashOpensSearch } = await import('../src/components/Chrome.jsx');
+  const el = (tagName, { editable = false, inEditable = false } = {}) => ({ tagName, isContentEditable: editable || inEditable, closest: (s) => (inEditable && /contenteditable/.test(s) ? {} : null) });
+  assert.equal(slashOpensSearch(el('BODY')), true, 'from the map');
+  assert.equal(slashOpensSearch(null), true);
+  for (const tag of ['INPUT', 'TEXTAREA', 'SELECT']) assert.equal(slashOpensSearch(el(tag)), false, tag);
+  assert.equal(slashOpensSearch(el('DIV', { editable: true })), false, 'the editor itself');
+  assert.equal(slashOpensSearch(el('P', { inEditable: true })), false, 'a paragraph inside the comment box, typing "CI/CD"');
+});
