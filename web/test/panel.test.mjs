@@ -52,6 +52,16 @@ test('ANSWER-01 an item\'s open questions show once, in its own text with their 
   assert.doesNotMatch(html, /Needs a decision/, 'no pill beside the heading: the map carries that flag');
 });
 
+test('ANSWER-01 NOTE-10 while a proposed change is read, the open question keeps its Answer control, and Comment on shows the item\'s own text to pick from', async () => {
+  const after = { title: '#14 Pick a store', markdown: 'Part of #12\n\n## Why\n\nDrafts, kept safely.\n\n## Open questions\n\n- Which store keeps the drafts, given #13?\n' };
+  const ed = editing({ others: [{ id: 'cs9', author: 'Ana', items: [{ key: key(14), after, base: after }] }] });
+  const reading = await panel('q', ed);
+  assert.match(reading, /data-question="[^"]+"[^>]*>Answer</, 'Answer is there beside the proposal');
+  assert.doesNotMatch(reading, /class="issue-doc-title"/, 'the proposal is what is read');
+  const commenting = await panel('q', ed, { commenting: true });
+  assert.match(commenting, /class="issue-doc-title"[^>]*>Pick a store</, 'with Comment on, the item\'s text is there to pick from');
+});
+
 const titleRow = (html) => /<div class="title-row">([\s\S]*?)<\/div>/.exec(html)[1];
 
 test('EDIT-09 EDIT-11 an item open in the panel is edited right there: its text is the document, its properties change in place', async () => {
