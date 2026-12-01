@@ -8,7 +8,7 @@ import { fogReason } from '../map/fog.js';
 import { othersOn } from '../live.js';
 import { OTHER_CHANGES, TITLE_CHANGE, changeKeys, compareItems, editableOf, issueOf, itemKeyOf, reshapeIssue, reviewOf, splitNote } from '@shared/issue-shape.js';
 import { isEditable, isMapped } from '../editor/items.js';
-import { Composer, Thread, useAskName } from '../editor/Annotate.jsx';
+import { AnswerBox, Composer, Thread, useAskName } from '../editor/Annotate.jsx';
 import { questionsIn } from '@shared/questions.js';
 import { changeSummary, foldUnchanged, markedMarkdown, wordDiff } from '@shared/word-diff.js';
 import { clausesOf, isDismissed, locate, piecesOf, quoteOf, refinementThreads } from '@shared/annotations.js';
@@ -522,6 +522,34 @@ const sectionLabel = (name) => (name === 'Head' ? 'Part of · Kind · Place' : n
  * start ticked. Open questions show as badges, and never hold it back (ADOPT-08). While the text is open in the editor
  * (`listed`), the changes are listed in the bar instead; another refinement on the item waits as its bar alone.
  */
+/** The item's open questions while a proposal is read instead of its text: each unanswered one keeps its Answer control (ANSWER-01). */
+function ReviewQuestions({ questions, onAnswer, onAnswerPrompt }) {
+  const [answering, setAnswering] = useState(null);
+  const open = questions.filter((q) => !q.answer);
+  if (!open.length) return null;
+  return (
+    <section className="review-questions">
+      <h3>Open questions</h3>
+      <ul>
+        {open.map((q) => (
+          <li key={q.id}>
+            {q.text}
+            {answering === q.id ? (
+              <AnswerBox question={q} onPrompt={(t) => onAnswerPrompt(q, t)} onAnswer={(t, p) => onAnswer(q, t, p)} onCancel={() => setAnswering(null)} />
+            ) : (
+              <div className="answer-control">
+                <button type="button" className="link-btn" data-question={q.id} onClick={() => setAnswering(q.id)}>
+                  Answer
+                </button>
+              </div>
+            )}
+          </li>
+        ))}
+      </ul>
+    </section>
+  );
+}
+
 function Refinement({ cs, item, node, editing, comments, inline, listed = false, onShow = null, onEdit = null, onRefine = null, also = [] }) {
   // What it changed from the item as it found it (ADOPT-17), in its place in the item.
   const review = useMemo(() => reviewOf(editableOf(node), item.after, item.base ?? null), [node, item.after, item.base]);
@@ -1198,6 +1226,8 @@ export function Details({ node, presence = null, atBehaviour = null, tree, lens,
   const [editingText, setEditingText] = useState(null);
   // While you write your own version, the editor is yours; otherwise a proposal is read in the document itself.
   const inReview = editingText === node.id || (yourEdit && turnOf(editing.changeset, yourEdit) === 'writing') ? null : (proposals.find((p) => p.cs.id === active) ?? proposals[0])?.cs ?? null;
+  // Comment on (#15 NOTE-10) shows the item's own text, where a comment can be picked anywhere in it; off, the review view comes back.
+  const showReview = inReview && !commenting;
   // Refine (Ken, 2026-11-28): run with someone's version in your own editor; they hear that you are.
   const refineFrom = (cs, item) => {
     editing.startFrom(key, item.after);
@@ -1321,7 +1351,7 @@ export function Details({ node, presence = null, atBehaviour = null, tree, lens,
 
       {review && <NextReview node={node} review={review} onNext={onNextReview} />}
       {madeIn && <NewItemReview key={madeIn.id} cs={madeIn} node={node} editing={editing} />}
-      {inReview &&
+      {showReview &&
         proposals
           .filter(({ cs }) => cs === inReview)
           .map(({ cs, item }) => (
@@ -1337,8 +1367,9 @@ export function Details({ node, presence = null, atBehaviour = null, tree, lens,
               also={proposals.filter((p) => p.cs !== cs).map((p) => ({ cs: p.cs, onShow: () => (setActive(p.cs.id), setEditingText(null)) }))}
             />
           ))}
+      {showReview && editable && <ReviewQuestions questions={questions} onAnswer={(q, text, prompt) => editing.answer(key, q, text, prompt)} onAnswerPrompt={(q, text) => editing.answerPrompt(key, q, text)} />}
       {yourEdit && <YourChange cs={editing.changeset} item={yourEdit} node={node} editing={editing} sources={proposals} onClose={() => setEditingText(null)} />}
-      {!inReview && <div className="doc" ref={docRef} onFocusCapture={onDocFocus}>
+      {!showReview && <div className="doc" ref={docRef} onFocusCapture={onDocFocus}>
         {editable ? (
           <Suspense fallback={readOnly}>
             <IssueForm
