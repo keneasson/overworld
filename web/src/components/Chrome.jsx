@@ -7,6 +7,13 @@ import { symbolPath } from '../map/symbols.js';
 import { pathOf } from '../model/tree.js';
 import { Icon } from './Icon.jsx';
 
+/** `/` goes to search unless someone is typing: in a box, a menu, or rich text (the item's editor and the comment box are contenteditable). */
+export function slashOpensSearch(el) {
+  if (!el) return true;
+  if (['INPUT', 'TEXTAREA', 'SELECT'].includes(el.tagName)) return false;
+  return !(el.isContentEditable || el.closest?.('[contenteditable]:not([contenteditable="false"])'));
+}
+
 /**
  * The search box. What it finds is listed in the panel, beside the map that marks it (#53 FIND-01): arrows move through the
  * list and Enter picks, so the box is the keyboard's way into the list. `/` focuses it from anywhere.
@@ -16,7 +23,7 @@ export function SearchBar({ q, projectTitle, touch = false, onQuery, onMove, onE
 
   useEffect(() => {
     const onKey = (e) => {
-      if (e.key === '/' && document.activeElement?.tagName !== 'INPUT' && document.activeElement?.tagName !== 'TEXTAREA') {
+      if (e.key === '/' && slashOpensSearch(e.target ?? document.activeElement)) {
         e.preventDefault();
         inputRef.current?.focus();
       }
