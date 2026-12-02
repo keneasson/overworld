@@ -99,3 +99,18 @@ test('ADOPT-21 a person\'s shared change waits on nobody: it is waiting for revi
   assert.deepEqual(waitingForReview({ changesets: theirs(writing), tree }), [], 'still being written: nobody reviews it yet');
   assert.equal(turnOf(changesets[0], changesets[0].items[0]), null, 'an agent\'s own proposal is there to adopt as ever');
 });
+
+test('REVIEW-05 a place with something of its own waiting keeps its colour when zoomed in among its items', async () => {
+  const { buildScene } = await import('../src/map/scene.js');
+  const { lotsAt } = await import('../src/map/lots.js');
+  const { thresholds } = await import('../src/map/renderer.js');
+  const scene = buildScene(nodes, 'review', null, 'organic');
+  const [x0, y0, x1, y1] = scene.geo.get('n1').bbox;
+  const k = Math.min(1100 / (x1 - x0), 760 / (y1 - y0));
+  const view = { x: 600 - ((x0 + x1) / 2) * k, y: 400 - ((y0 + y1) / 2) * k, k, width: 1200, height: 800 };
+  const groundOf = (lens) => lotsAt(scene, view, { lens, T: thresholds(1200, 800) }).grounds.find((g) => g.n.id === 'n1').ground;
+  const asked = needsApproval(waitingForReview({ notes: { 'issue-1': { asked: 1, since: at(1) } }, tree: scene.tree }));
+  assert.equal(groundOf(asked), asked.fill(scene.tree.byId.get('n1'), scene.tree), 'its question keeps its colour among its items');
+  const inside = needsApproval(waitingForReview({ notes: { 'issue-14': { asked: 1, since: at(1) } }, tree: scene.tree }));
+  assert.notEqual(groundOf(inside), inside.fill(scene.tree.byId.get('n1'), scene.tree), 'what waits inside it is shown on that item instead');
+});

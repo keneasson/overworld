@@ -126,7 +126,8 @@ export function lotsAt(scene, view, { lens, T }) {
     const s = g.size * k;
     const sub = kidsOf(n).length ? smoothstep(T.sub * 0.8, T.sub * 1.25, s) : 0;
     // As its items come into view, its own ground turns into the open land between them (PLACE-02, PLACE-03).
-    const open = sub > 0.01 ? interpolateRgb(ground, openLandOf(n, geo, lens.theme.dark))(sub) : ground;
+    // …unless the lens says its colour is about this place itself, such as a question waiting on it (REVIEW-05).
+    const open = sub > 0.01 && !lens.keepsGround?.(n) ? interpolateRgb(ground, openLandOf(n, geo, lens.theme.dark))(sub) : ground;
     if (alpha > 0.01) grounds.push({ n, g, s, alpha, ground: open, here: alpha * (1 - sub) });
     if (sub <= 0.01) return;
     const lots = [];
