@@ -110,7 +110,7 @@ export function buildTree(rawNodes, today = new Date().toISOString().slice(0, 10
  * sits below the root. Until each behaviour is its own node, the behaviours an issue lists count as its children (leaves).
  */
 function measure(n) {
-  const rows = n.behaviourRows?.length ?? 0;
+  const rows = n.issue === n ? 0 : (n.behaviourRows?.length ?? 0); // a one-behaviour item is a house: a leaf, not a block of one
   n.size = 1 + rows + n.children.reduce((sum, c) => sum + c.size, 0);
   n.height = Math.max(rows ? 1 : 0, ...n.children.map((c) => c.height + 1));
 }
@@ -143,6 +143,12 @@ function rollup(n, today, report) {
   const adopted = ADOPTED.has(n.status) ? n.behaviourRows.filter((b) => !b.fog) : [];
   const kids = n.children;
   const leaf = kids.length === 0;
+  // An item that is one behaviour and holds nothing else is that behaviour's house, on its parent's street, never a block
+  // around one house (#46 MARK-16, #1 "one behaviour, no child"). It stands in as its own issue, as a written behaviour's house does.
+  if (leaf && isIssue(n) && spec.length === 1 && n.behaviourRows.length === 1) {
+    const b = n.behaviourRows[0];
+    Object.assign(n, { issue: n, behaviour: b.id, proof: b.proof, done: b.done });
+  }
   const done = n.status === 'done';
   // Archived work (status 'rejected') stays on the map as a ruin, but no longer counts as work to do.
   const rejected = n.status === 'rejected';

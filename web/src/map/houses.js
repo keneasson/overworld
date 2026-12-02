@@ -10,7 +10,7 @@ import { itemKeyOf } from '@shared/issue-shape.js';
 import { smoothstep } from './geometry.js';
 
 /** Is this item a house: a behaviour, written in its issue or mapped as an item of its own? */
-export const isHouse = (n) => n.kind === 'behavior' && n.depth > 0;
+export const isHouse = (n) => (n.kind === 'behavior' || n.issue === n) && n.depth > 0; // n.issue === n: an item that is one behaviour (tree.js)
 
 /** The id of the house a behaviour stands in, on its issue's block. */
 export const houseId = (n, behaviour) => `${n.id}~${behaviour}`;
@@ -28,7 +28,7 @@ export function openedBy(id) {
 export function behaviourHouses(tree) {
   const byIssue = new Map(), byId = new Map();
   for (const n of tree.list) {
-    if (!n.behaviourRows?.length) continue;
+    if (!n.behaviourRows?.length || n.issue === n) continue; // an item that is one behaviour is its house already
     const houses = n.behaviourRows.map((b) => ({
       id: houseId(n, b.id),
       kind: 'behavior',
