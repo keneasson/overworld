@@ -6,7 +6,7 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import { getSchema } from '@tiptap/core';
 import { quoteOf } from '@shared/annotations.js';
 import { EXTENSIONS, parseMarkdown } from '../src/editor/rich-text.js';
-import { describe, rangeOf, rangeTarget, sectionTexts } from '../src/editor/targets.js';
+import { describe, rangeOf, rangeTarget, sectionTexts, widen } from '../src/editor/targets.js';
 import { notes } from '../src/editor/shape-extension.js';
 import { Composer, posts } from '../src/editor/Annotate.jsx';
 import { CommentToggle, escapeDoes } from '../src/components/Chrome.jsx';
@@ -106,4 +106,15 @@ test('NOTE-15 a selection in a section heading comments on the whole section, an
   assert.equal(phrase.on, 'phrase');
   assert.equal(phrase.anchor.quote, 'shaped like');
   assert.equal(rangeTarget(doc, words - 1, words - 1 + 1), null, 'only a space selected is nothing');
+});
+
+test('NOTE-15 a comment on a whole behaviour names the behaviour it is about', () => {
+  let p = -1;
+  doc.descendants((n, pos) => {
+    if (p < 0 && n.isText && n.text.includes('Given a project')) p = pos + n.text.indexOf('Given a project');
+  });
+  const words = rangeTarget(doc, p, p + 'Given'.length);
+  const behaviour = widen({ state: { doc } }, words);
+  assert.equal(behaviour.on, 'behaviour');
+  assert.equal(behaviour.anchor.behaviour, 'MAP-01', 'the server needs it, and refuses the comment without it');
 });
