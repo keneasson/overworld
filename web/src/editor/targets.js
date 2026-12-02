@@ -87,7 +87,8 @@ function sectionTarget(doc, texts, name) {
 function blockTarget(doc, texts, pos) {
   const s = sectionOf(texts, pos);
   const b = behaviourAt(doc, pos, s.name);
-  if (b) return target(doc, texts, 'behaviour', b.from, b.to);
+  // Its range starts just before the list item, outside it, so the behaviour it is is named here, not looked up from there.
+  if (b) return target(doc, texts, 'behaviour', b.from, b.to, { anchor: { behaviour: b.id } });
   const $p = doc.resolve(pos);
   if (!$p.parent.isTextblock || !$p.parent.textContent.trim()) return sectionTarget(doc, texts, s.name);
   return target(doc, texts, 'paragraph', $p.start(), $p.end());
