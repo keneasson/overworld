@@ -156,3 +156,11 @@ test('FIND-01 / goes to search from the map, but never while someone is typing, 
   assert.equal(slashOpensSearch(el('DIV', { editable: true })), false, 'the editor itself');
   assert.equal(slashOpensSearch(el('P', { inEditable: true })), false, 'a paragraph inside the comment box, typing "CI/CD"');
 });
+
+test('FIND-04 an item that is one behaviour is listed once, as that behaviour, whether found by its ID or its words', () => {
+  const one = buildTree([{ id: 'root', parentId: null, title: 'Project', kind: 'project', status: 'planned' }, issue(27, 'ADOPT-27 Done saves your version', spec(['ADOPT-27']))]);
+  const byId = search(one, 'adopt-27');
+  assert.equal(byId.length, 1, 'once, not as the behaviour and again as its item');
+  assert.equal(byId[0].behaviour?.id, 'ADOPT-27');
+  assert.equal(search(one, 'ADOPT-27 holds').length, 1, 'and once by its words');
+});
