@@ -158,6 +158,8 @@ export function needsApproval(review = []) {
       return `${here > 1 || !byNode.has(n.id) ? `${here} waiting · longest ` : 'Waiting '}${waitedFor(since)}`;
     },
     matches: (n) => byNode.has(n.id),
+    // A place with its own change or question waiting keeps its colour when zoomed in, not only while it's a dot (REVIEW-05).
+    keepsGround: (n) => byNode.has(n.id),
     sort: (a, b) => byNode.get(a.id).since - byNode.get(b.id).since,
     count: () => review.length,
     review,
