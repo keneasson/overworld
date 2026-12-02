@@ -2,6 +2,7 @@
   --bg: #aad3ee;
   --surface: #ffffff;
   --surface-2: #f1f3f4;
+  --archived: #c5221f; /* bright red that keeps 4.5:1 contrast on its panel */
   --text: #202124;
   --muted: #5f6368;
   --border: #dadce0;
@@ -21,6 +22,8 @@
   :root:not([data-theme='light']) {
     --surface: #202124;
     --surface-2: #2d2e31;
+  --archived: #ff7a7a;
+    --archived: #ff7a7a;
     --text: #e8eaed;
     --muted: #9aa0a6;
     --border: #3c4043;
@@ -3476,6 +3479,14 @@ button.danger.armed {
 }
 .match-going {
   color: var(--danger, #d93025);
+}
+.archived-bar {
+  border-left-color: var(--archived);
+}
+/* Closed as not planned has to be seen at once (maintainer, 2026-12-02). */
+.archived-bar p {
+  color: var(--archived);
+  font-weight: 700;
 }
 .archived-bar .edit-actions {
   margin-top: 6px;
