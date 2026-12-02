@@ -8,13 +8,14 @@ import { STATUS_FILLS, statusColor, statusKey } from './lenses.js';
 
 // Badges in the order they sit beside a symbol.
 // Comments (#15) are one badge: how many are not dismissed, marked when any are unread for whoever is looking (NOTE-04).
-export const BADGES = ['pull', 'agent', 'waiting', 'refine', 'comment', 'question'];
+export const BADGES = ['pull', 'agent', 'waiting', 'refine', 'comment', 'question', 'settled'];
 export const BADGE_LABEL = {
   pull: 'Open pull request',
   agent: 'Agent working on it',
   waiting: 'Waiting for a builder',
   comment: 'Comments',
   question: 'Needs a decision',
+  settled: 'Settled: build it as adopted',
   refine: 'To review: proposed changes waiting for adoption', // #62 REVIEW-04
 };
 export const KIND_SYMBOL_LABEL = { project: 'Project', area: 'Area', epic: 'Epic', feature: 'Feature', story: 'Story', task: 'Task', bug: 'Bug', behavior: 'Behaviour' };
@@ -51,6 +52,7 @@ export function badgesOf(n, live = {}) {
     comment: notes.count ?? 0,
     refine: live.refinements?.get(n.id) ?? 0,
     question: openQuestionCount(n),
+    settled: n.settled ? 1 : 0,
   };
   return BADGES.filter((b) => counts[b] > 0).map((type) => ({ type, count: counts[type], ...(type === 'comment' && notes.unread ? { unread: true } : {}) }));
 }
@@ -58,7 +60,7 @@ export function badgesOf(n, live = {}) {
 // ---------- markers: what a place holds (#46) ----------
 
 // In the order they sit beside a symbol: what needs someone first.
-export const MARKERS = ['fire', 'fog', 'question', 'refine', 'pull', 'agent', 'waiting', 'comment'];
+export const MARKERS = ['fire', 'fog', 'question', 'refine', 'pull', 'agent', 'waiting', 'settled', 'comment'];
 export const MARKER_LABEL = { fire: 'Open bug', fog: 'Fog: behaviour nobody has defined yet', ...BADGE_LABEL };
 const CODE_FIRE_LABEL = 'Code with an open bug';
 const PRIORITY = { P0: 0, P1: 1, P2: 2, P3: 3 };

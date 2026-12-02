@@ -297,6 +297,7 @@ export function createSync({ model, stores, schedule = async () => {}, log = con
           let updated = settle(node, { ...store.onMap(inLine(node), ev.item), updatedAt: iso() }, store);
           // Reopened in the store while it waited to be deleted: just an item again (#641).
           if (updated.deleteAt && updated.status !== 'rejected') delete (updated = { ...updated }).deleteAt;
+          if (node.settled && !updated.settled) updated = { ...updated, settled: true };
           if (!changedOnMap(node, updated)) continue;
           updated = await numbered(projectId, store, node, updated);
           await model.nodes.put(projectId, [updated]);
@@ -350,7 +351,9 @@ export function createSync({ model, stores, schedule = async () => {}, log = con
     const pending = keepPending(data.nodes, await model.nodes.pending(project.id), store);
     // What the store doesn't know: items marked for deletion, forgotten once their week is up, unless reopened there (#641).
     const known = forgetDue({ fresh: pending.nodes, old: before.nodes, forgotten: project.forgotten, now: clock().getTime() });
-    const kept = { ...pending, nodes: known.nodes };
+    // Settled (build it) is Overworld's own: the store doesn't know it, so a fresh read keeps it.
+    const settledBefore = new Set(before.nodes.filter((n) => n.settled).map((n) => n.id));
+    const kept = { ...pending, nodes: known.nodes.map((n) => (settledBefore.has(n.id) ? { ...n, settled: true } : n)) };
     const old = new Map(before.nodes.map((n) => [n.id, n]));
     const fresh = new Map(kept.nodes.map((n) => [n.id, n]));
     const refs = (ids, from) => ids.map((id) => store.refOf(from.get(id))).filter(Boolean).sort((a, b) => a.localeCompare(b, 'en', { numeric: true }));

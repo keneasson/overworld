@@ -500,3 +500,10 @@ test('MARK-16 a behaviour with a child issue of its own is one house, drawn and 
   assert.equal(d.behaviourOf, undefined, 'a child holding more than one behaviour is not one behaviour');
   assert.equal(p.stats.behaviourCount, 1, 'counted once');
 });
+
+test('SETTLE-04 a settled item carries a quiet marker on the map, and an unsettled one does not', () => {
+  const tree = buildTree([root, item('a', 'root', { settled: true }), item('b', 'root')]);
+  assert.equal(types(markersOf(tree.byId.get('a'))).settled, 1);
+  assert.equal(types(markersOf(tree.byId.get('b'))).settled, undefined);
+  assert.ok(symbolsInUse(tree).badges.some((b) => b.symbol === 'settled'), 'the legend knows it');
+});

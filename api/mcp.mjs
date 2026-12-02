@@ -8,6 +8,7 @@ import { APP_NAME } from '../shared/brand.js';
 import { ROOT_ID, ValidationError } from '../shared/schema.js';
 import { compareItems, editableOf, parseIssue, sectionText } from '../shared/issue-shape.js';
 import { isMarked, readable, toBeDeleted } from '../shared/forget.js';
+import { settledAbove, settledMessage } from '../shared/settled.js';
 import { Refused, buildOf, noteOf as addressedOf } from './agents.mjs';
 import { awaitsApplying, questionsOnMap } from './answers.mjs';
 import { isOpen, threadsOf, toAgent, whereOf } from '../shared/annotations.js';
@@ -335,11 +336,15 @@ export function createMcp({ model, agents, call, log = console }) {
       async run({ pid, agent }, args) {
         const cid = encodeURIComponent(String(args.refinement));
         let node;
+        // A person said enough: agents build it, or ask() (the routes refuse too; this says so before anything is opened).
+        const data = await mapOf(pid);
+        const held = settledAbove(data.nodes, findIn(data, args.item ?? args.parent));
+        if (held) throw new Refused(settledMessage(held));
         if (args.item == null) {
           // A new item arrives in the refinement the same way a person's does (NEW-05).
           if (args.parent == null) throw new ValidationError('Give the item to change, or a parent and kind for a new one');
           const parent = findIn(await mapOf(pid), args.parent);
-          node = (await api('POST', `/api/projects/${pid}/changesets/${cid}/new`, { parentId: parent.id, kind: args.kind, title: args.title, markdown: args.markdown })).node;
+          node = (await api('POST', `/api/projects/${pid}/changesets/${cid}/new`, { parentId: parent.id, kind: args.kind, title: args.title, markdown: args.markdown, agent: author(agent) })).node;
         } else node = findIn(await mapOf(pid), args.item);
         const current = editableOf(node);
         const before = await model.changesets.get(pid, String(args.refinement));

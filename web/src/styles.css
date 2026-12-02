@@ -1041,6 +1041,10 @@ button {
 .actions.quiet > *:hover .action-icon {
   background: none;
 }
+.actions.quiet > [aria-pressed='true'] {
+  background: var(--accent-soft);
+  font-weight: 600;
+}
 .action-icon {
   display: grid;
   place-items: center;

@@ -134,6 +134,9 @@ const links = (v) => {
   return out;
 };
 
+// Settled (build it): a person's say-so that the item and everything under it is to be built as adopted; agents may not propose changes to it.
+const flag = (v) => (v === true || v === 'true' ? true : null);
+
 const FIELDS = {
   parentId: id,
   title: str(200),
@@ -154,6 +157,7 @@ const FIELDS = {
   order: num(-1e9, 1e9),
   url: str(500),
   links,
+  settled: flag,
 };
 
 export const NODE_FIELDS = Object.keys(FIELDS);

@@ -1116,3 +1116,36 @@ test('LIFE-11 LIFE-12 LIFE-13 an archived item marked for deletion is read by no
   assert.equal(link.status, 409);
   assert.match(link.body.error, /To be deleted on/);
 });
+
+test('SETTLE-01 SETTLE-02 SETTLE-03 a person settles an area: agents are refused anywhere under it, people never, and pressing again reopens it', async () => {
+  const { agent, rest, pid, item } = await setup();
+  const a = await agent('Builder');
+  const { refinement } = await a.use('refine', { place: 'issue-11' });
+  const markdown = body({ behaviours: ['CL-01 Given work, when claimed, then it is held for two hours.', 'CL-02 Given a claim, when it ends, then it says so.'] });
+  const { nodes } = await rest('GET', `/api/projects/${pid}`);
+  const web = nodes.find((n) => n.title === 'Web');
+  assert.equal((await rest('PATCH', `/api/projects/${pid}/nodes/${web.id}`, { settled: true })).node.settled, true);
+
+  const refused = await a.tool('propose', { refinement, item: 'issue-11', markdown });
+  assert.equal(refused.isError, true);
+  assert.match(refused.content[0].text, /settled.*build it.*ask\(\)/s, 'the agent is told to build it, or to ask');
+  const addNew = await a.tool('propose', { refinement, parent: 'issue-11', kind: 'task', title: 'Another' });
+  assert.equal(addNew.isError, true, 'nor can it add an item under it');
+
+  const mine = (await rest('POST', `/api/projects/${pid}/changesets`, { scopeId: (await item(11)).id, author: 'Ken' })).changeset;
+  const person = await rest('PUT', `/api/projects/${pid}/changesets/${mine.id}/items`, { key: 'issue-11', title: (await item(11)).title, markdown });
+  assert.ok(person.changeset.items.length, 'a person is never refused');
+
+  await rest('PATCH', `/api/projects/${pid}/nodes/${web.id}`, { settled: false });
+  assert.ok((await a.use('propose', { refinement, item: 'issue-11', markdown })).proposed, 'reopened: agents may propose again');
+});
+
+test('SETTLE-05 a settled item\'s unbuilt behaviours are offered as ready work, and can be claimed', async () => {
+  const { agent, rest, pid, item } = await setup();
+  const a = await agent('Builder');
+  assert.ok(!(await a.use('next_work', {})).work.some((w) => w.item === 'issue-13'), 'planned work is not offered');
+  await rest('PATCH', `/api/projects/${pid}/nodes/${(await item(13)).id}`, { settled: true });
+  const offered = (await a.use('next_work', {})).work.find((w) => w.item === 'issue-13');
+  assert.deepEqual(offered?.behaviours.map((b) => b.id), ['DEP-01']);
+  assert.ok((await a.use('claim', { behaviours: ['DEP-01'] })).claimed);
+});

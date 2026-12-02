@@ -12,6 +12,7 @@ import { editPrompt, notePrompt } from './notes.mjs';
 import { awaitsAgent } from '../shared/turns.js';
 import { isMarked, readable, toBeDeleted } from '../shared/forget.js';
 import { buildPrompt } from './prompts.mjs';
+import { settledAbove } from '../shared/settled.js';
 import { isDismissed } from '../shared/annotations.js';
 
 
@@ -214,7 +215,7 @@ export function createAgents({ model, clock = Date.now, callsPerMinute = CALLS_P
         out.push({ id, node });
         continue;
       }
-      if (!isWork(node)) throw new Refused(`${id} belongs to ${node.title}, which is ${stateWords(node.status)}, not ready`);
+      if (!isWork(node, Boolean(settledAbove(nodes, node)))) throw new Refused(`${id} belongs to ${node.title}, which is ${stateWords(node.status)}, not ready`);
       if (behavioursOf(node).find((b) => b.id === id).fog) throw new Refused(`${id} isn't worked out yet, so it can't be built`);
       const by = blockersOf(node, byId);
       if (by.length) throw new Refused(`${node.title} waits on ${by.map((b) => `${b.title} (${b.state.replace('_', ' ')})`).join(', ')}`, { blocked_by: by });
