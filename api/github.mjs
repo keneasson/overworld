@@ -17,7 +17,7 @@ import { testingOf } from './engine/tests.mjs';
 
 const API = 'https://api.github.com';
 const RAW = 'https://raw.githubusercontent.com';
-const MAX_ISSUES = 600;
+const MAX_ISSUES = 3000; // the map is the whole project: a cap it reaches drops the newest issues off it
 const MAX_MANIFESTS = 40;
 const MAX_SPECS = 30;
 const MAX_TESTS = 80;
@@ -189,7 +189,7 @@ async function viaRest(owner, name, rest) {
 }
 
 async function viaGraphQL(owner, name, headers, fetchImpl) {
-  const query = `query($owner:String!,$name:String!,$after:String){repository(owner:$owner,name:$name){issues(first:50,after:$after,orderBy:{field:CREATED_AT,direction:ASC}){pageInfo{hasNextPage endCursor}nodes{number title body state stateReason url labels(first:20){nodes{name}} milestone{title dueOn} assignees(first:3){nodes{login}} parent{number} issueType{name} closedByPullRequestsReferences(first:5){nodes{number files(first:100){nodes{path}}}}}}}}`;
+  const query = `query($owner:String!,$name:String!,$after:String){repository(owner:$owner,name:$name){issues(first:100,after:$after,orderBy:{field:CREATED_AT,direction:ASC}){pageInfo{hasNextPage endCursor}nodes{number title body state stateReason url labels(first:20){nodes{name}} milestone{title dueOn} assignees(first:3){nodes{login}} parent{number} issueType{name} closedByPullRequestsReferences(first:5){nodes{number files(first:100){nodes{path}}}}}}}}`;
   const issues = [];
   let after = null;
   do {
