@@ -34,9 +34,11 @@ export function search(tree, query, limit = 8) {
   const rows = tree.list.flatMap((node) => (node.behaviourRows ?? []).map((behaviour) => ({ node, behaviour })));
   const ids = byId ? rows.filter((r) => r.behaviour.id.toLowerCase().startsWith(q)).sort((a, b) => a.behaviour.id.localeCompare(b.behaviour.id, undefined, { numeric: true })) : [];
   const words = byId ? [] : rows.filter((r) => (r.behaviour.said ?? r.behaviour.words).toLowerCase().includes(q));
+  // An item that is one behaviour (tree.js) is listed once: as that behaviour, when its row already matched.
+  const listed = new Set([...ids, ...words].filter((r) => r.node.issue === r.node).map((r) => r.node));
   const items = tree.list
     .map((node) => [node, score(node, q)])
-    .filter(([, s]) => s >= 0)
+    .filter(([node, s]) => s >= 0 && !listed.has(node))
     .sort((a, b) => a[1] - b[1] || a[0].depth - b[0].depth)
     .map(([node]) => ({ node }));
   return [...ids, ...items, ...words].slice(0, limit);
