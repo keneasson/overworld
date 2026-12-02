@@ -507,3 +507,25 @@ test('SETTLE-04 a settled item carries a quiet marker on the map, and an unsettl
   assert.equal(types(markersOf(tree.byId.get('b'))).settled, undefined);
   assert.ok(symbolsInUse(tree).badges.some((b) => b.symbol === 'settled'), 'the legend knows it');
 });
+
+test('MARK-16 an item that is one behaviour is a house on its parent\'s street, never a block around one house; choosing it opens that item', () => {
+  const ids = range(1, 5).map((i) => `MARK-${String(i).padStart(2, '0')}`);
+  const nodes = [
+    root,
+    item('markers', 'root', { kind: 'feature', body: DETAIL }),
+    ...ids.map((id, i) => item(`m${i + 1}`, 'markers', { title: `#${50 + i} ${id} Given this, when that, then it works`, body: behaviours('MARK', [i + 1]) })),
+    item('grown', 'markers', { title: '#60 Grown', body: behaviours('GRW', [1, 2]) }),
+  ];
+  const scene = buildScene(nodes, 'one-each', null, 'organic');
+  const view = onStreet(scene, 'markers');
+  const houses = housesIn(scene, view);
+  const mine = houses.filter((h) => /^m\d$/.test(h.n.id));
+  assert.deepEqual(mine.map((h) => h.n.behaviour).sort(), ids, 'five behaviours: five houses');
+  assert.ok(mine.every((h) => h.n.parent.id === 'markers' && polygonContains(scene.geo.get('markers').poly, h.g.label)), "each stands on its parent's street");
+  assert.equal(houses.filter((h) => h.n.issue?.id?.startsWith('m') && h.n !== h.n.issue).length, 0, 'no house inside any of them: each is the house');
+  assert.ok(isHouse(scene.tree.byId.get('m1')) && !isHouse(scene.tree.byId.get('grown')), 'an item with two behaviours is still a block of two');
+  assert.equal(housesIn(scene, onStreet(scene, 'grown')).filter((h) => h.n.issue?.id === 'grown').length, 2, 'whose two houses stand on it');
+  const one = mine.find((h) => h.n.behaviour === 'MARK-03');
+  const at = [one.g.label[0] * view.k + view.x, one.g.label[1] * view.k + view.y];
+  assert.deepEqual(openedBy(hitTest(scene, view, { labels: [] }, ...at)), { id: 'm3', behaviour: null }, 'choosing the house opens its own item');
+});
