@@ -695,16 +695,18 @@ export function drawMap(ctx, scene, view, opts) {
   const { grounds, streets, parks } = lotsAt(scene, view, { lens, T });
   for (const { n, g, s, alpha, ground, here } of grounds) {
     const path = pathFor(g);
+    // A house stands on its block's own ground, with no lot drawn round it (#46 MARK-16: no blob around every home).
+    const bare = isHouse(n);
     ctx.globalAlpha = alpha;
     ctx.fillStyle = ground;
-    ctx.fill(path);
-    if (lens.hatch?.(n) && s > 14) {
+    if (!bare) ctx.fill(path);
+    if (!bare && lens.hatch?.(n) && s > 14) {
       hatchPattern ??= hatch(ctx, theme.dark ? 'rgba(255,255,255,0.25)' : 'rgba(60,64,67,0.28)');
       hatchPattern.setTransform(new DOMMatrix().scale(1 / k));
       ctx.fillStyle = hatchPattern;
       ctx.fill(path);
     }
-    if (lens.cracks?.(n) && s > 14) {
+    if (!bare && lens.cracks?.(n) && s > 14) {
       const before = ctx.globalAlpha;
       crackPattern ??= cracks(ctx);
       ctx.globalAlpha = before * (theme.dark ? 0.6 : 1);
@@ -735,6 +737,7 @@ export function drawMap(ctx, scene, view, opts) {
   // lot, so the two halves of a street between neighbours meet, and the parent's wider streets go over its lots' own.
   for (const { ground, alpha, width, lots, park } of streets) {
     for (const lot of park ? [...lots, park] : lots) {
+      if (isHouse(lot.n)) continue; // no lot edge round a house either
       const path = pathFor(lot.g);
       ctx.save();
       ctx.clip(path);
