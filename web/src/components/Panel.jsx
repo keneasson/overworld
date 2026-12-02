@@ -1325,6 +1325,11 @@ export function Details({ node, presence = null, atBehaviour = null, tree, lens,
           </span>
           Add {KIND_LABEL[childKind].toLowerCase()}
         </button>
+        {!isRoot && !theirs && !node.refinement && node.kind !== 'area' && (
+          <button aria-pressed={Boolean(node.settled)} title={node.settled ? 'Settled: agents build it as adopted. Press to reopen it for refinement.' : 'Enough refining: agents build this as adopted'} onClick={() => onPatch({ settled: !node.settled })}>
+            Build it
+          </button>
+        )}
         <button onClick={onCopyLink}>
           <span className="action-icon">
             <Icon name="link" />

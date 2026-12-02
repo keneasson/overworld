@@ -17,6 +17,7 @@
 
 import { editableOf, hasOpenQuestions, issueOf, itemKeyOf, notWorkedOut, parseBehaviours, parseIssue, sectionText } from '../shared/issue-shape.js';
 import { doneOf, proofOf, storeAliases } from '../shared/proof.js';
+import { settledIds } from '../shared/settled.js';
 
 const NOT_WORK = new Set(['project', 'area', 'epic']);
 const NOT_ITEMS = new Set(['project', 'area', 'behavior']); // places and spec rows: what an issue holds without being a parent
@@ -57,7 +58,8 @@ export function ownedByChildren(nodes) {
 export const isFinished = (node) => FINISHED.has(node.status);
 
 /** Is this item work an agent may pick up: adopted behaviours, nothing left undecided? A new item isn't in the spec until its refinement is adopted (NEW-03). */
-export const isWork = (node) => node.status === 'ready' && !NOT_WORK.has(node.kind) && !node.refinement && !questionsOf(node);
+// A settled item (a person pressed Build it, and everything under it) is work whatever its state or questions: its adopted words are built.
+export const isWork = (node, settled = false) => !NOT_WORK.has(node.kind) && !node.refinement && (settled ? !isFinished(node) : node.status === 'ready' && !questionsOf(node));
 
 /** Whether the item has open questions still listed: undecided, whatever its label says (#14 HANDOFF-12). */
 const questionsOf = (node) => hasOpenQuestions(sectionText(parseIssue(editableOf(node).markdown), 'Open questions'));
@@ -134,13 +136,14 @@ export function nextWork(nodes, live, { tested = [], report = null } = {}) {
   const byId = new Map(nodes.map((n) => [n.id, n]));
   const have = new Set(tested);
   const owned = ownedByChildren(nodes);
+  const settled = settledIds(nodes);
   const work = [];
   const blocked = [];
   const toVerify = []; // every behaviour has a test: ready to verify, not done (STATE-12)
   for (const node of nodes) {
     const broken = brokenOf(node, report).filter((b) => !live.has(b.id));
     if (broken.length) work.push({ item: keyOf(node), title: node.title, priority: node.priority || '', broken: true, behaviours: broken.map(({ id, text }) => ({ id, text })), order: node.order ?? 0 });
-    if (!isWork(node)) continue;
+    if (!isWork(node, settled.has(node.id))) continue;
     const own = behavioursOf(node).filter((b) => !b.fog && !owned.get(node.id)?.has(b.id));
     if (own.length && own.every((b) => have.has(b.id))) {
       toVerify.push({ item: keyOf(node), title: node.title, behaviours: own.map((b) => b.id) });

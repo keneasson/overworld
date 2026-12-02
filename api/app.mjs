@@ -17,6 +17,7 @@ import { annotationOf, cleanAnchor, isDismissed, mentionsOf, notesByItem, whereO
 import { questionId, questionsIn, withAnswer, withQuestion } from '../shared/questions.js';
 import { addresseesOf } from './notes.mjs';
 import { byAgent, turnOf } from '../shared/turns.js';
+import { settledAbove, settledMessage } from '../shared/settled.js';
 import { createAgents } from './agents.mjs';
 import { deleteAtFrom, forgetDue, isMarked, toBeDeleted, withoutMention } from '../shared/forget.js';
 import { createMcp } from './mcp.mjs';
@@ -604,6 +605,7 @@ export function createApi({ model, accessKey = '', fetchImpl = fetch, log = cons
         if (!node) throw new HttpError(404, 'No such item on the map');
         const asked = version(body, 'item');
         if (!asked.title) throw new ValidationError('title: required');
+        if (typeof body?.agent === 'string' && byAgent(body.agent) && settledAbove(nodes, node)) throw new HttpError(409, settledMessage(settledAbove(nodes, node)));
         if (node.refinement && node.refinement !== cs.id) throw new HttpError(409, 'This item is new in another refinement: it changes there until that one is adopted');
         // Its new behaviours get their numbers now, on their first save (#13 ADOPT-11), and the answer says which.
         const was = cs.items.find((it) => it.key === key);
@@ -665,6 +667,7 @@ export function createApi({ model, accessKey = '', fetchImpl = fetch, log = cons
         const { project, nodes } = await loadProject(pid);
         const parent = nodes.find((n) => n.id === body?.parentId) ?? findItem(nodes, String(body?.parentId ?? '')) ?? nodes.find((n) => n.id === cs.scopeId);
         if (!parent) throw new HttpError(404, 'No such place on the map');
+        if (typeof body?.agent === 'string' && byAgent(body.agent) && settledAbove(nodes, parent)) throw new HttpError(409, settledMessage(settledAbove(nodes, parent)));
         // A behaviour is saved before more work is added to it: a child under one the store hasn't given an ID yet would
         // name an unsaved key. One drafted in this same refinement is fine; it is saved with it (#571 BEH-07).
         const store = stores.forProject(project);
