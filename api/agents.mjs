@@ -468,10 +468,10 @@ export function createAgents({ model, clock = Date.now, callsPerMinute = CALLS_P
    * agent it names, and stays that agent's for a claim's length; after that it is any agent's again. With `fresh`,
    * only those handed over by this call; otherwise every one this agent holds. Each comes with its prompt (NOTE-18).
    */
-  async function addressed(projectId, agent, { fresh = true } = {}) {
+  async function addressed(projectId, agent, { fresh = true, itemKey } = {}) {
     // Answers and adoptions are in the queue too (QUEUE-01), but reach agents their own way: answers with their prompts
     // (answersToApply), adoptions in the queue's listing (queueOf).
-    const rows = (await model.queue.list(projectId)).filter((r) => r.kind !== 'answer' && r.kind !== 'adoption');
+    const rows = (await model.queue.list(projectId)).filter((r) => r.kind !== 'answer' && r.kind !== 'adoption' && (!itemKey || r.itemKey === itemKey));
     if (!rows.length) return [];
     const now = clock();
     const free = (r) => !r.deliveredTo || now - Date.parse(r.deliveredAt) > CLAIM_MINUTES.default * 60_000;
@@ -521,8 +521,14 @@ export function createAgents({ model, clock = Date.now, callsPerMinute = CALLS_P
   async function queueOf(projectId, { nodes, agent } = {}) {
     const now = clock();
     let rows = await model.queue.list(projectId);
-    if (!rows.length) return [];
     nodes ??= (await readMap(projectId)).nodes;
+    // Answers given before the queue existed have no row of their own: each still waiting to be applied joins it, at the
+    // time it was answered, so nothing a person said waits outside the queue.
+    const queued = new Set(rows.filter((r) => r.kind === 'answer').map((r) => `${r.itemKey}#${r.question}`));
+    const older = (await answersToApply(projectId, { nodes })).filter((a) => !queued.has(`${a.question.itemKey}#${a.question.id}`));
+    rows = [...rows, ...older.map((a) => ({ id: `answer-${a.question.itemKey}-${a.question.id}`, kind: 'answer', itemKey: a.question.itemKey, question: a.question.id, at: a.question.answered?.at ?? '', by: a.question.answered?.by }))]
+      .sort((a, b) => String(a.at).localeCompare(String(b.at)));
+    if (!rows.length) return [];
     const answers = rows.filter((r) => r.kind === 'answer');
     if (answers.length) {
       const onMap = await questionsOnMap(model, projectId, nodes);
@@ -530,6 +536,7 @@ export function createAgents({ model, clock = Date.now, callsPerMinute = CALLS_P
       for (const r of answers) {
         const q = onMap.find((x) => x.itemKey === r.itemKey && x.id === r.question);
         if (q && awaitsApplying(q, byKey.get(q.itemKey))) continue;
+        if (!queued.has(`${r.itemKey}#${r.question}`)) continue; // a row of its own only when it has one to remove
         await model.queue.remove(projectId, r.id);
         rows = rows.filter((x) => x !== r);
       }
@@ -645,7 +652,8 @@ export function createAgents({ model, clock = Date.now, callsPerMinute = CALLS_P
     for (const a of toApply) await model.questions.put(projectId, { ...metas.find((m) => m.itemKey === a.question.itemKey && m.id === a.question.id), handedAt: iso(now) });
     // Settled: open at the last standup, or asked since, and settled now. Each is reported once.
     const resolvedNow = last ? asked.filter((q) => settled(q) && ((last.openQuestions ?? []).includes(q.id) || q.asked.at > last.at)) : [];
-    const answered = [...toApply.map((a) => ({ c: a.question, prompt: a.prompt() })), ...resolvedNow.map((c) => ({ c }))];
+    // Only whether there is a prompt: the standup points at it, and inbox(item) opens it.
+    const answered = [...toApply.map((a) => ({ c: a.question, prompt: true })), ...resolvedNow.map((c) => ({ c }))];
     // Annotations addressed to agents with @ (NOTE-17): the standup is where one waits when no agent was connected.
     const notes = await addressed(projectId, agent, { fresh: false });
     const fresh = last ? comments.filter((c) => c.author !== me && c.createdAt > last.at) : [];
@@ -672,50 +680,52 @@ export function createAgents({ model, clock = Date.now, callsPerMinute = CALLS_P
 
     // The whole queue, oldest first (QUEUE-01), read after what was handed over just now.
     const queue = await queueOf(projectId, { nodes: data.nodes, agent });
+    // A Daily Scrum, not a briefing (CONN-03): what was done, what's next, what's in the way, each a pointer to where the
+    // detail is. Prompts never ride along; inbox(item) opens one, next_work() lists the rest, context(item) reads an item.
+    const short = (text, n = 90) => { const t = String(text ?? '').replace(/\s+/g, ' ').trim(); return t.length > n ? `${t.slice(0, n - 1)}…` : t; };
+    const named = (key) => short(title(key), 80);
+    const conflicts = unsaved.filter((n) => n.state === 'conflict');
+    const done = {
+      ...(self.lastHandoff && (!last || self.lastHandoff.at > last.at || mode === 'regroup') ? { your_last_handoff: `${(self.lastHandoff.behaviours ?? []).join(', ')}: ${short(self.lastHandoff.note, 140)}` } : {}),
+      ...(decided.length ? { your_refinements_decided: decided.slice(-3).map((d) => `${d.outcome} ${d.behaviours?.filter((b) => !b.startsWith('section:')).join(', ') || named(d.item)} by ${d.by}${d.reason ? `: ${short(d.reason, 80)}` : ''}`), ...(decided.length > 3 ? { more_decided: decided.length - 3 } : {}) } : {}),
+      ...(resolvedNow.length ? { your_questions_settled: resolvedNow.map((q) => `${short(q.text, 60)} on ${named(q.itemKey)}`) } : {}),
+      ...(ranOut.length ? { claims_ran_out: ranOut.map((c) => `${c.behaviour} on ${named(c.item)}`) } : {}),
+      ...(last && byOthers.length ? { by_other_agents: byOthers.length } : {}),
+      ...(fresh.length ? { new_comments: fresh.length } : {}),
+      ...(behind ? { commits_on_github: behind } : {}),
+    };
+    const blockers = [
+      ...(behind ? [`Your copy is ${behind} commit${behind === 1 ? '' : 's'} behind GitHub.`] : []),
+      ...(git && (git.uncommitted?.length || git.unpushed?.length || git.ahead) && ranOut.length && !holding.length ? [`Local work on ${git.branch ?? 'this branch'}, but your claim ran out.`] : []),
+      ...conflicts.slice(0, 3).map((n) => `${named(n.item)} conflicts with GitHub and isn't saved.`),
+    ];
     const report = {
       mode,
-      ...(queue.length ? { queue } : {}),
       ...(last ? { last_connected: last.at, away: span(now - Date.parse(last.at)) } : {}),
-      addressed_to_you: {
-        ...(notes.some((n) => n.note) ? { annotations: notes.filter((n) => n.note).map(noteOf) } : {}),
-        ...(notes.some((n) => n.edit) ? { edits: notes.filter((n) => n.edit).map(noteOf) } : {}),
-        ...(answered.length ? { answered: answered.map(({ c, prompt }) => ({ item: c.itemKey, title: title(c.itemKey), question: c.text, ...(prompt ? { question_id: c.id, answer: c.answer, ...(c.answered ? { answered_by: c.answered.by } : {}), prompt } : {}) })) } : {}),
-        ...(decided.length ? { your_refinements_decided: decided.slice(-SHOWN) } : {}),
-        ...(fresh.filter((c) => watched.has(c.itemKey)).length ? { new_comments: fresh.filter((c) => watched.has(c.itemKey)).slice(-SHOWN).map((c) => ({ item: c.itemKey, by: c.author, said: c.text.length > 300 ? `${c.text.slice(0, 300)}…` : c.text })) } : {}),
+      ...(Object.keys(done).length ? { done } : {}),
+      next: {
+        you_hold: holding.map((h) => ({ item: h.item, title: named(h.item), behaviours: h.behaviours, until: h.until })),
+        ...(builds.length ? { build_request: { item: builds[0].item, title: named(builds[0].item), behaviours: builds[0].behaviours, requested_by: builds[0].requested_by } } : {}),
+        ...(work.length ? { ready: { item: work[0].item, title: named(work[0].item), behaviours: work[0].behaviours.map((b) => b.id) } } : {}),
       },
-      you_hold: holding,
-      ...(builds.length ? { build_requests: builds.slice(0, 3), ...(builds.length > 3 ? { more_build_requests: builds.length - 3 } : {}) } : {}),
-      ready_next: work.slice(0, 3).map((w) => ({ item: w.item, title: w.title, priority: w.priority || undefined, behaviours: w.behaviours.map((b) => b.id) })),
-      ...(toVerify.length ? { to_verify: toVerify.slice(0, SHOWN) } : {}),
+      ...(blockers.length ? { blockers } : {}),
+      ...(queue.length ? { queue: queue.slice(0, 5).map((q) => ({ kind: q.kind, item: q.item, title: short(q.title, 80), ...(q.by ? { by: q.by } : {}), ...(q.question_id ? { question_id: q.question_id } : {}), state: q.state, ...(q.taken_by ? { taken_by: q.taken_by } : {}) })), ...(queue.length > 5 ? { more_in_queue: queue.length - 5 } : {}) } : {}),
+      outstanding: Object.fromEntries(Object.entries({
+        queue: queue.length, build_requests: builds.length, ready: work.length, to_verify: toVerify.length, your_open_refinements: refinements.filter((r) => r.items).length, not_saved: unsaved.length,
+      }).filter(([, n]) => n)),
       ...(git ? { local_and_github: git } : {}),
-      work_in_progress: {
-        ...(refinements.length ? { your_open_refinements: refinements } : {}),
-        ...(unsaved.length ? { not_saved_to_github: unsaved.slice(0, SHOWN), ...(unsaved.length > SHOWN ? { more_not_saved: unsaved.length - SHOWN } : {}) } : {}),
-      },
+      details: 'inbox(item) opens what the queue holds for an item, with its prompt, and takes it. next_work() lists all ready work; context(item) reads one item.',
     };
-    if (mode === 'regroup') {
-      report.while_you_were_away = {
-        changes,
-        ...(byOthers.length ? { by_other_agents: byOthers.slice(-SHOWN).map((a) => ({ at: a.at, by: `${a.agentName} (${a.agentId})`, did: a.tool })) } : {}),
-        ...(fresh.length ? { comments: fresh.length } : {}),
-        ...(behind ? { commits_on_github: behind } : {}),
-      };
-      report.where_you_left_off = {
-        ...(self.lastHandoff ? { last_handoff: self.lastHandoff } : {}),
-        notes: Object.values(notesOn).flat().filter((n) => !last || n.at > last.at).slice(-SHOWN).map((n) => ({ item: n.itemKey, at: n.at, by: `${n.agentName} (${n.agentId})`, note: n.note })),
-      };
-      if (ranOut.length) report.claims_ran_out = ranOut;
-    } else if (ranOut.length) report.claims_ran_out = ranOut;
     if (mode === 'onboarding') {
       const project = data.project ?? (await model.projects.get(projectId));
       report.onboarding = {
         project: project.title,
         conventions: project.guide?.conventions?.length ? `Read ${project.guide.conventions.join(' and ')} in the repository.` : undefined,
         standing_decisions: project.guide?.standingDecisions || undefined,
-        remembered: (await model.facts.list(projectId)).map((f) => ({ fact: f.text, by: f.by?.name, at: f.at.slice(0, 10) })),
+        remembered: (await model.facts.list(projectId)).slice(-10).map((f) => ({ fact: short(f.text, 200), by: f.by?.name, at: f.at.slice(0, 10) })),
       };
     }
-    report.first_step = firstStep({ mode, git, ranOut, notes, answered: answered.map(({ c, prompt }) => ({ title: title(c.itemKey), prompt })), holding, builds, work, toVerify, refinements, title });
+    report.first_step = firstStep({ mode, git, ranOut, notes, answered: answered.map(({ c, prompt }) => ({ item: c.itemKey, title: title(c.itemKey), prompt })), holding, builds, work, toVerify, refinements: refinements.filter((r) => r.items), title });
 
     await model.agents.put(projectId, { ...self, lastStandup: { at: iso(now), items: held, openQuestions: asked.filter((c) => !settled(c)).map((c) => c.id) } });
     return report;
@@ -769,14 +779,14 @@ function firstStep({ mode, git, ranOut, notes = [], answered, holding, builds = 
   if (git?.behind) return `Pull first: ${git.behind} commit${git.behind === 1 ? '' : 's'} on GitHub you don't have yet.`;
   const comments = notes.filter((n) => n.note);
   const edits = notes.filter((n) => n.edit);
-  if (comments.length) return `Act on what ${comments[0].note.author} addressed to you on ${comments[0].note.itemKey}: follow its prompt in addressed_to_you.annotations${notes.length > 1 ? `, then the other ${notes.length - 1}` : ''}.`;
-  if (edits.length) return `Answer ${edits[0].edit.author}'s change to ${title(edits[0].edit.itemKey)} in their refinement: follow its prompt in addressed_to_you.edits${edits.length > 1 ? `, then the other ${edits.length - 1}` : ''}.`;
-  if (apply.length) return `Apply the answer to your question on ${apply[0].title}: follow its prompt in addressed_to_you.answered${apply.length > 1 ? `, then the other ${apply.length - 1}` : ''}.`;
+  if (comments.length) return `Act on what ${comments[0].note.author} addressed to you on ${title(comments[0].note.itemKey)}: inbox(item: "${comments[0].note.itemKey}") opens it with its prompt${notes.length > 1 ? `; then the other ${notes.length - 1} in the queue` : ''}.`;
+  if (edits.length) return `Answer ${edits[0].edit.author}'s change to ${title(edits[0].edit.itemKey)} in their refinement: inbox(item: "${edits[0].edit.itemKey}") opens it with its prompt${edits.length > 1 ? `; then the other ${edits.length - 1}` : ''}.`;
+  if (apply.length) return `Apply the answer to your question on ${apply[0].title}: inbox(item: "${apply[0].item}") opens it with its prompt${apply.length > 1 ? `; then the other ${apply.length - 1}` : ''}.`;
   if (local) return `Finish what's local on ${git.branch ?? 'this branch'}: ${git.uncommitted?.length ? 'commit, then ' : ''}push.`;
   if (answered.length) return `Read the answer${answered.length === 1 ? '' : 's'} on ${[...new Set(answered.map((a) => a.title))].join(', ')}.`;
   if (holding.length) return `Carry on with ${holding[0].title} (${holding[0].behaviours.join(', ')}); your claim holds until ${holding[0].until}.`;
   if (refinements.length) return `Finish your refinement over ${refinements[0].place}.`;
-  if (builds.length) return `${builds[0].requested_by} asked for ${builds[0].title} to be built: claim(behaviours: [${builds[0].behaviours.map((id) => `"${id}"`).join(', ')}]), then follow its prompt in build_requests.`;
+  if (builds.length) return `${builds[0].requested_by} asked for ${builds[0].title} to be built: claim(behaviours: [${builds[0].behaviours.map((id) => `"${id}"`).join(', ')}]), then build it from its prompt in next_work().`;
   if (work.length) return `Claim the next work: ${work[0].title} (${work[0].behaviours.map((b) => b.id).join(', ')}).`;
   if (toVerify.length) return `Nothing is ready to build. ${toVerify[0].title} has a test for every behaviour: verify it does what it says, and record what you saw on the issue; a person's yes closes it (STATE-12).`;
   return mode === 'onboarding' ? 'Nothing is ready to build yet: zoom() around the map, and ask() where things are unclear.' : 'Nothing is ready and unclaimed: ask() or refine() where the map is unclear.';
