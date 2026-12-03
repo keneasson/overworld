@@ -642,7 +642,7 @@ export function createApi({ model, accessKey = '', fetchImpl = fetch, log = cons
         } else cs.items.push(remember({ key, nodeTitle: node.title, base, after, at: new Date().toISOString() })); // `at`: waiting since (#62 REVIEW-02)
         cs.updatedAt = new Date().toISOString();
         // Whose turn it is (ADOPT-20): an agent writing into a person's refinement has looked at it; a person's own edit
-        // goes to an agent, through the agents' inbox, and waits for one to look again whatever it had marked ready.
+        // goes to an agent, through the agents' queue, and waits for one to look again whatever it had marked ready.
         const entry = cs.items.find((it) => it.key === key);
         const agentSays = typeof body?.agent === 'string' && byAgent(body.agent) ? body.agent : null;
         // A person's edit is theirs while they write it: shared as they type, and handed to an agent only when they say Refine.
@@ -733,7 +733,7 @@ export function createApi({ model, accessKey = '', fetchImpl = fetch, log = cons
           delivery: { state: 'waiting', for: 'any agent', at: now },
         };
         await model.comments.put(pid, comment);
-        await model.inbox.put(pid, { id: comment.id, itemKey: comment.itemKey, at: now });
+        await model.queue.add(pid, { id: comment.id, kind: 'comment', itemKey: comment.itemKey, at: new Date(clock()).toISOString(), by: writer });
         return { changeset: cs, node, comment: annotationOf(comment) };
       },
       { status: 201 },
@@ -780,7 +780,7 @@ export function createApi({ model, accessKey = '', fetchImpl = fetch, log = cons
         cs.updatedAt = now;
         await model.changesets.put(pid, cs);
         const id = `edit-${cs.id}-${key}`;
-        await model.inbox.put(pid, { id, kind: 'edit', changeset: cs.id, itemKey: key, at: now });
+        await model.queue.add(pid, { id, kind: 'edit', changeset: cs.id, itemKey: key, at: new Date(clock()).toISOString(), by: cs.author }); // the agents' clock orders the queue
         return { changeset: cs };
       },
     ],
@@ -832,6 +832,8 @@ export function createApi({ model, accessKey = '', fetchImpl = fetch, log = cons
         const ready = entry.readyForAdoption?.filter((id) => picks.includes(id)) ?? [];
         const decided = { key, nodeTitle: entry.nodeTitle, behaviours: picks, by, at: now, ...(ready.length ? { readyForAdoption: ready } : {}), ...(clashes.length ? { replacedNewer: clashes } : {}) };
         if (action === 'adopt') cs.adopted = [...(cs.adopted ?? []), decided];
+        // A person's adoption is news to the agents working there (QUEUE-01): it joins their queue until one has seen it.
+        if (action === 'adopt') await model.queue.add(pid, { id: `adopted-${cs.id}-${key}-${now}`, kind: 'adoption', itemKey: key, changeset: cs.id, behaviours: picks, at: now, by });
         else cs.declined = [...(cs.declined ?? []), { ...decided, reason: text(body?.reason ?? '', 2000, 'reason').trim() }];
         const spec = changed[0] ? editableOf(changed[0]) : editableOf(before);
         const left = whole ? [] : changeKeys(compareItems(spec, entry.after, entry.base ?? null));
@@ -952,7 +954,7 @@ export function createApi({ model, accessKey = '', fetchImpl = fetch, log = cons
         const writer = author(body?.author);
         const forAuthor = refinement && !fromAgent && refinement.author !== writer;
         const agents = mentionsOf(said).length || forAuthor ? await model.agents.list(pid) : [];
-        // Addressed to whoever it mentions (NOTE-14). One for an agent waits in the inbox until an agent replies, and
+        // Addressed to whoever it mentions (NOTE-14). One for an agent waits in the agents' queue until an agent replies, and
         // every agent call hands it on at once (NOTE-17); the thread says where it is.
         const to = addresseesOf(said, agents);
         if (forAuthor && !to.some((t) => t.name === refinement.author)) {
@@ -980,13 +982,13 @@ export function createApi({ model, accessKey = '', fetchImpl = fetch, log = cons
         const agent = !fromAgent && to.find((t) => t.agent);
         if (agent) {
           const one = to.find((t) => t.agentId);
-          await model.inbox.put(pid, { id: root?.id ?? comment.id, itemKey, at, ...(one ? { agentId: one.agentId } : {}) });
+          await model.queue.add(pid, { id: root?.id ?? comment.id, kind: 'comment', itemKey, at, by: comment.author, ...(one ? { agentId: one.agentId } : {}) });
           const delivery = { state: 'waiting', for: one?.name ?? 'any agent', at };
           if (root) thread = { ...thread, delivery };
           else comment.delivery = delivery;
         } else if (fromAgent && root?.delivery && root.delivery.state !== 'replied') {
           thread = { ...thread, delivery: { ...root.delivery, state: 'replied', by: comment.author, at } };
-          await model.inbox.delete(pid, root.id);
+          await model.queue.remove(pid, root.id);
         }
         if (fromAgent && root?.report) thread = { ...thread, triage: { name: comment.author, agentId: fromAgent } };
         // A reply is a reply, wherever its thread is anchored: a comment is never an open question, so it answers none (NOTE-22).
@@ -1029,7 +1031,7 @@ export function createApi({ model, accessKey = '', fetchImpl = fetch, log = cons
         const note = text(body?.note ?? '', 2000, 'note').trim();
         const done = { ...comment, dismissed: { by: author(body?.by), at, ...(note ? { note } : {}) } };
         await model.comments.put(pid, done);
-        await model.inbox.delete(pid, id);
+        await model.queue.remove(pid, id);
         return { comment: annotationOf(done) };
       },
     ],
@@ -1088,6 +1090,8 @@ export function createApi({ model, accessKey = '', fetchImpl = fetch, log = cons
         const { handedAt, refinement, applied, ...kept } = meta ?? {};
         const answer = { text: said, by, at: new Date(clock()).toISOString(), ...(asked && asked !== built.trim() ? { prompt: asked } : {}) };
         await model.questions.put(pid, { ...kept, itemKey, id, text: question.text, answered: answer });
+        // An answer is the agents' to write into the spec (ANSWER-03): it joins their queue until it is applied (QUEUE-01).
+        await model.queue.add(pid, { id: `answer-${itemKey}-${id}`, kind: 'answer', itemKey, question: id, at: answer.at, by });
         return { question: { ...question, answer: said, answered: answer }, prompt: answer.prompt ?? built, ...res };
       },
     ],
@@ -1124,7 +1128,7 @@ export function createApi({ model, accessKey = '', fetchImpl = fetch, log = cons
         const comment = { ...note, task, readBy: [by], dismissed: { by, at, task } };
         await model.comments.put(pid, told);
         await model.comments.put(pid, comment);
-        await model.inbox.delete(pid, id);
+        await model.queue.remove(pid, id);
         return { comment: annotationOf(comment), reply: told, node, changeset };
       },
       { status: 201 },

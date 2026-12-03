@@ -19,7 +19,8 @@ model.
 | Changeset | `PROJECT#<id>` | `CHANGESET#<changesetId>` | | |
 | Comment | `PROJECT#<id>` | `COMMENT#<itemKey>#<commentId>` | | |
 | Question | `PROJECT#<id>` | `ASK#<itemKey>#<questionId>` | | |
-| Inbox | `PROJECT#<id>` | `INBOX#<commentId>` | | |
+| Queue | `PROJECT#<id>` | `INQUEUE#<at>#<id>` | | |
+| Inbox (before the queue) | `PROJECT#<id>` | `INBOX#<commentId>` | | |
 | Sync job | `PROJECT#<id>` | `JOB#<savedAt>#<itemKey>` | | |
 | Sync lease | `PROJECT#<id>` | `LEASE#sync` | | |
 | Write budget | `PROJECT#<id>` | `LEASE#budget` | | |
@@ -97,8 +98,8 @@ agents' tokens first. The token itself is never stored.
 | Add, answer, resolve or delete a comment | `comments.get` / `put` / `delete` | GetItem, PutItem, DeleteItem |
 | Who asked and answered a project's open questions (the notes, next work, a standup), or one item's | `questions.list(projectId[, itemKey])` | Query `begins_with(SK, ASK#[<itemKey>#])` |
 | Ask, answer, hand over or apply one | `questions.get` / `put` | GetItem, PutItem |
-| What is addressed to agents (`@Claude`), on every agent call | `inbox.list(projectId)` | Query `begins_with(SK, INBOX#)` |
-| Address an annotation to agents, hand it to one, or clear it once one replies | `inbox.put` / `delete` | PutItem, DeleteItem |
+| Everything people left for agents, oldest first, on every agent call (QUEUE-01) | `queue.list(projectId)` | Query `begins_with(SK, INQUEUE#)`, and `INBOX#` until its last rows move |
+| Add an action to the queue, hand it to an agent, or take it out once handled | `queue.add` / `put` / `remove` | PutItem, DeleteItem |
 | A one-time pass to open a live connection, and using it (#572 LIVE-16) | `live.ticket(projectId, who)`, `live.redeem(ticket)` | PutItem with TTL; GetItem, DeleteItem |
 | A live connection opens, looks at an item, closes | `live.open`, `live.look`, `live.close` | BatchWriteItem both rows; GetItem, PutItem; BatchWriteItem deletes |
 | Which project a connection is on | `live.projectOf(connId)` | GetItem `SOCKET#<connId>` |
