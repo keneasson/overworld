@@ -25,8 +25,8 @@ itself (`remember` and `prime`, #4 MCP-08 and MCP-10), they live here ([AGENT-07
 8. Overworld is where people and agents collaborate. GitHub is the permanent store, and it must still read as an ordinary tracker. A save is just a save: clicked or triggered, it decides nothing, and it writes each item's state in the store's own terms. ([#3](https://github.com/keneasson/overworld/issues/3) SYNC-07 to SYNC-11)
 9. Everything that saves goes through the store API: GitHub first, Jira later. ([#3](https://github.com/keneasson/overworld/issues/3) SYNC-14)
 10. Overworld is multi-tenant, and tenancy follows the store: one Overworld project per repository, shared by everyone the store lets in, with access decided by the store. People sign in with a store's own identity (GitHub now, GitLab later), never Google. What is sold is Overworld's own AI and its guardrails; storage and MCP calls are plan limits, not the price. People code on their own machines with their own agent or by hand; Overworld runs no coding. (2026-11-12, [#56](https://github.com/keneasson/overworld/issues/56), [#52](https://github.com/keneasson/overworld/issues/52)) Auth is tokens now, OAuth later. ([#4](https://github.com/keneasson/overworld/issues/4) MCP-07) AI is optional, and Overworld runs fully deterministic without it. Agents that build a project use the customer's own Claude (or other agent) and reach Overworld through MCP. For now, Overworld Intelligence runs only on the customer's own provider credentials (an Anthropic API key, Bedrock or Foundry); this is a current requirement, not a permanent rule (#36 INTEL-07). Results vary by model, and Overworld doesn't tune for each one. Never route requests through a customer's Claude subscription: Anthropic's terms forbid it. (2026-11-09, [#36](https://github.com/keneasson/overworld/issues/36))
-11. The deterministic mapper uses no AI. AI reading is a separate feature. ([CLAUDE.md](CLAUDE.md))
-12. The Fog lens is a favourite. Keep it working. ([CLAUDE.md](CLAUDE.md))
+11. The deterministic mapper uses no AI. AI reading is a separate feature. ([AGENTS.md](AGENTS.md))
+12. The Fog lens is a favourite. Keep it working. ([AGENTS.md](AGENTS.md))
 
 **Working rules**
 
@@ -84,7 +84,7 @@ issue's open questions and move the issue to `status:needs-decision`. Don't gues
 - A behaviour and its tests change in the same pull request, and the ID never changes, even if the
   behaviour moves to another issue.
 - `npm test` must pass.
-- Follow the conventions in [CLAUDE.md](CLAUDE.md). It's written for agents, but it applies to
+- Follow the conventions in [AGENTS.md](AGENTS.md). It's written for agents, but it applies to
   everyone.
 
 ## Contributor License Agreement
