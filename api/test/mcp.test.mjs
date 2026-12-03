@@ -256,9 +256,8 @@ test("ADOPT-05 ADOPT-10 a person adopts or declines an agent's refinement, and t
   await rest('POST', `/api/projects/${pid}/changesets/${refinement}/items/issue-12/decline`, { by: 'Ken', reason: 'Work must wait for its dependency.' });
   assert.match((await a.use('context', { issue: 'issue-11' })).behaviours[0].text, /two hours/, 'adopted into the spec');
   assert.match((await a.use('context', { issue: 'issue-12' })).behaviours[0].text, /then this waits/, 'declined: the spec stays');
-  const decided = (await a.use('standup')).addressed_to_you.your_refinements_decided;
-  assert.deepEqual(decided.map((d) => [d.item, d.outcome, d.by, d.reason]), [['issue-11', 'adopted', 'Ken', undefined], ['issue-12', 'declined', 'Ken', 'Work must wait for its dependency.']]);
-  assert.deepEqual(decided.map((d) => d.behaviours), [['CL-01', 'CL-02'], ['BL-01']], 'which behaviours, as people decide them one at a time: the proposal changed CL-01 and dropped CL-02');
+  const decided = (await a.use('standup')).done.your_refinements_decided;
+  assert.deepEqual(decided, ['adopted CL-01, CL-02 by Ken', 'declined BL-01 by Ken: Work must wait for its dependency.'], 'which behaviours, as people decide them one at a time: the proposal changed CL-01 and dropped CL-02');
   assert.ok(!(await a.rpc('tools/list')).result.tools.some((t) => /adopt|accept|decline/.test(t.name)), 'the agent itself never adopts');
 });
 
@@ -292,13 +291,15 @@ test('ADOPT-03 ADOPT-05 ADOPT-06 ADOPT-14 a person reviews a refinement one beha
 
   // The author hears of it at standup, as other comments addressed to it, with what it proposed and how to answer.
   const report = await a.use('standup');
-  const note = report.addressed_to_you.annotations.find((n) => n.annotation === asked.id);
+  assert.ok(report.queue.some((q) => q.kind === 'comment' && q.item === 'issue-11'), 'the standup points at it');
+  const opened = (await a.use('inbox', { item: 'issue-11' })).addressed_to_you;
+  const note = opened.find((n) => n.annotation === asked.id);
   assert.ok(note, 'addressed to the refinement\'s author');
   assert.match(note.prompt, new RegExp(`CL-05, as your refinement ${refinement} proposes it`));
   assert.match(note.prompt, /You propose:\n> CL-05 .*five minutes/);
   assert.match(note.prompt, new RegExp(`propose\\(refinement: "${refinement}"`));
-  assert.match(report.addressed_to_you.annotations.find((n) => n.annotation === then.id).prompt, new RegExp(`on these words of behaviour CL-05, as your refinement ${refinement} proposes it:\n> five minutes`));
-  assert.deepEqual(report.addressed_to_you.your_refinements_decided.map((d) => [d.outcome, d.behaviours, d.reason]), [['adopted', ['CL-01', 'CL-02', 'CL-03'], undefined], ['declined', ['CL-04'], 'We log everything already.']]);
+  assert.match(opened.find((n) => n.annotation === then.id).prompt, new RegExp(`on these words of behaviour CL-05, as your refinement ${refinement} proposes it:\n> five minutes`));
+  assert.deepEqual(report.done.your_refinements_decided, ['adopted CL-01, CL-02, CL-03 by Ken', 'declined CL-04 by Ken: We log everything already.']);
 
   // The agent answers with a revision and a reply; the thread stays with CL-05 through it.
   await a.use('propose', { refinement, item: 'issue-11', markdown: body({ behaviours: [cl(1, 'it is held for two hours'), cl(2, 'it says so'), cl(3, 'it lasts longer'), cl(5, 'it expires when its build does')] }), annotations: [asked.id] });
@@ -451,7 +452,7 @@ test('ANSWER-01 ANSWER-02 ANSWER-05 an answer is written directly under its ques
 
   const edited = await answered({ prompt: `${sent.prompt}\n\nKeep the wording short.` });
   assert.match(edited.sent.prompt, /Keep the wording short\.$/);
-  assert.match((await edited.a.use('standup')).addressed_to_you.answered[0].prompt, /Keep the wording short\.$/, 'the changed prompt is the one that goes');
+  assert.match((await edited.a.use('inbox', { item: 'issue-11' })).answers_to_apply[0].prompt, /Keep the wording short\.$/, 'the changed prompt is the one that goes');
 });
 
 test("ANSWER-03 the agent that asked gets the prompt as its first step; once it stays away a claim's length, any agent gets it from next_work", async () => {
@@ -459,8 +460,10 @@ test("ANSWER-03 the agent that asked gets the prompt as its first step; once it 
   const b = await agent('Reviewer');
   assert.ok(!(await b.use('next_work')).answers_to_apply, 'it waits for the agent that asked');
   const r = await a.use('standup');
-  assert.deepEqual([r.addressed_to_you.answered[0].question_id, r.addressed_to_you.answered[0].answer, r.addressed_to_you.answered[0].answered_by], [question, 'Two hours, renewable.', 'Ken']);
-  assert.match(r.addressed_to_you.answered[0].prompt, /Two hours, renewable/);
+  assert.deepEqual(r.queue.map((q) => [q.kind, q.item, q.question_id]), [['answer', 'issue-11', question]], 'the standup points at it');
+  const [opened] = (await a.use('inbox', { item: 'issue-11' })).answers_to_apply;
+  assert.deepEqual([opened.question_id, opened.answer, opened.answered_by], [question, 'Two hours, renewable.', 'Ken']);
+  assert.match(opened.prompt, /Two hours, renewable/);
   assert.match(r.first_step, /^Apply the answer to your question on #11 Claims/);
   clock.now += 121 * 60_000;
   const open = (await b.use('next_work')).answers_to_apply;
@@ -480,7 +483,8 @@ test('ANSWER-04 the answer is applied through a refinement that takes the questi
   assert.deepEqual(adopted.applied, [question]);
   assert.equal(adopted.nodes[0].status, 'ready');
   assert.match(adopted.nodes[0].body, /two hours, and can be held again/);
-  assert.ok(!(await a.use('standup')).addressed_to_you.answered?.some((x) => x.prompt), 'it no longer goes to agents');
+  assert.ok(!(await a.use('standup')).queue?.some((q) => q.kind === 'answer'), 'it no longer goes to agents');
+  assert.ok(!(await a.use('inbox', { item: 'issue-11' })).answers_to_apply);
   assert.deepEqual((await a.use('context', { issue: 'issue-11' })).open_questions, [], 'nor is it an open question');
 });
 
@@ -492,7 +496,7 @@ test('NOTE-22 a comment on Open questions is never an open question: a reply to 
   assert.equal(thread.answer, undefined, 'a reply, not an answer');
   clock.now += 121 * 60_000;
   assert.ok(!(await a.use('next_work')).answers_to_apply);
-  assert.ok(!(await a.use('standup')).addressed_to_you.answered);
+  assert.ok(!(await a.use('standup')).queue?.some((q) => q.kind === 'answer'));
   const c = await a.use('context', { issue: 'issue-11' });
   assert.deepEqual(c.open_questions, []);
   assert.deepEqual(c.discussion.open.map((d) => d.said), ['What hex is the button?'], 'it is discussion');
@@ -518,7 +522,8 @@ test('NOTE-14 NOTE-17 an @Claude annotation is addressed to an agent, reaches th
   const [c] = (await rest('GET', `/api/projects/${pid}/comments/issue-11`)).comments;
   assert.deepEqual([c.delivery.state, c.delivery.to], ['delivered', `Builder (${a.id})`]);
   const up = await a.use('standup');
-  assert.equal(up.addressed_to_you.annotations[0].annotation, c.id, 'and the standup keeps it as the first step');
+  assert.deepEqual(up.queue.map((q) => [q.kind, q.item, q.state]), [['comment', 'issue-11', 'taken']], 'and the standup keeps it as the first step');
+  assert.equal((await a.use('inbox', { item: 'issue-11' })).addressed_to_you[0].annotation, c.id);
   assert.match(up.first_step, /^Act on what Ken addressed to you/);
   const named = (await annotate(rest, pid, { text: '@Reviewer have a look' })).comment;
   assert.ok(!(await a.use('zoom')).addressed_to_you_now, 'one named agent: nobody else');
@@ -554,7 +559,7 @@ test('NOTE-19 NOTE-08 NOTE-05 the agent acts through a refinement and replies in
   let [root, reply] = (await rest('GET', `/api/projects/${pid}/comments/issue-11`)).comments;
   assert.deepEqual([reply.replyTo, reply.author, reply.refinement], [id, `Builder (${a.id})`, refinement]);
   assert.deepEqual([root.delivery.state, root.dismissed], ['replied', undefined], 'replied, and still there');
-  assert.ok(!(await a.use('standup')).addressed_to_you.annotations, 'nothing left addressed to it');
+  assert.ok(!(await a.use('standup')).queue?.some((q) => q.kind === 'comment'), 'nothing left addressed to it');
   await rest('POST', `/api/projects/${pid}/changesets/${refinement}/accept`);
   [root] = (await rest('GET', `/api/projects/${pid}/comments/issue-11`)).comments;
   assert.equal(root.dismissed, undefined, 'adopting dismisses nothing');
@@ -611,14 +616,32 @@ test('CONN-03 the standup prompt asks the agent for its local state, and the sta
 
   const r = await a.use('standup', { branch: 'claims', ahead: 1, behind: 2, unpushed: ['Hold claims'], uncommitted: ['api/claims.mjs'], pull_requests: [{ number: 7, title: 'Claims', state: 'OPEN' }] });
   assert.equal(r.mode, 'up_to_date');
-  assert.deepEqual(r.addressed_to_you.answered.map((q) => q.question), ['Semantic or geometric?']);
-  assert.deepEqual(r.addressed_to_you.new_comments.map((c) => c.said), ['Hold it for a day?']);
-  assert.deepEqual(r.you_hold.map((h) => [h.item, h.behaviours]), [['issue-11', ['CL-01']]]);
-  assert.ok(r.ready_next.length && !r.ready_next.some((w) => w.behaviours.includes('CL-01')), 'what is ready leaves out what is held');
+  assert.deepEqual(r.done.your_questions_settled, ['Semantic or geometric? on #10 Zoom']);
+  assert.equal(r.done.new_comments, 1);
+  assert.deepEqual(r.next.you_hold.map((h) => [h.item, h.behaviours]), [['issue-11', ['CL-01']]]);
+  assert.ok(r.next.ready && !r.next.ready.behaviours.includes('CL-01'), 'what is ready leaves out what is held');
+  assert.equal(r.blockers[0], 'Your copy is 2 commits behind GitHub.');
   assert.deepEqual([r.local_and_github.branch, r.local_and_github.ahead, r.local_and_github.behind, r.local_and_github.in_line], ['claims', 1, 2, false]);
   assert.equal(r.local_and_github.pull_requests[0].number, 7);
   assert.match(r.first_step, /^Pull first: 2 commits/);
-  assert.ok(!(await a.use('standup')).addressed_to_you.answered, 'an answer is reported once');
+  assert.ok(!(await a.use('standup')).done?.your_questions_settled, 'a settled question is reported once');
+});
+
+test('CONN-03 QUEUE-01 the standup is a Daily Scrum of pointers: short however much waits, never a prompt, and an answer from before the queue is in it', async () => {
+  const { a, model, pid, question, rest, clock } = await answered();
+  await model.queue.remove(pid, `answer-issue-11-${question}`); // answered before the queue existed: no row of its own
+  clock.now += 60_000;
+  for (let i = 0; i < 12; i++) await annotate(rest, pid, { text: `@Claude point ${i}: ${'a long comment. '.repeat(100)}` });
+  const r = await a.use('standup');
+  const said = JSON.stringify(r);
+  assert.ok(said.length < 4000, `a few lines, not a briefing: ${said.length} characters`);
+  assert.doesNotMatch(said, /"prompt"/, 'prompts stay behind their pointers');
+  assert.deepEqual([r.queue[0].kind, r.queue[0].question_id], ['answer', question], 'the older answer is in the queue, oldest first');
+  assert.deepEqual([r.queue.length, r.more_in_queue, r.outstanding.queue], [5, 8, 13]);
+  assert.match(r.first_step, /inbox\(item: "issue-11"\)/);
+  const opened = await a.use('inbox', { item: 'issue-11' });
+  assert.match(opened.answers_to_apply[0].prompt, /Two hours, renewable/, 'inbox(item) opens it with its prompt');
+  assert.equal(opened.addressed_to_you.length, 12);
 });
 
 test('CONN-04 the first standup on a machine onboards; the next one stays short', async () => {
@@ -645,16 +668,14 @@ test('CONN-05 after a while away, or many changes by others, the standup regroup
   const back = await a.use('standup', { branch: 'zoom', uncommitted: ['web/zoom.js'] });
   assert.equal(back.mode, 'regroup');
   assert.equal(back.away, '9 hours');
-  assert.deepEqual(back.claims_ran_out.map((c) => c.behaviour), ['ZOOM-01']);
-  assert.ok(back.where_you_left_off.notes.some((n) => /ran out/.test(n.note)));
+  assert.deepEqual(back.done.claims_ran_out, ['ZOOM-01 on #10 Zoom']);
   assert.match(back.first_step, /claim on ZOOM-01 ran out/);
 
   clock.now += 10 * 60_000;
   for (let i = 0; i < 10; i++) await b.use('remember', { fact: `Fact ${i}` });
   const busy = await a.use('standup');
   assert.equal(busy.mode, 'regroup', 'ten changes by others regroup even after a short break');
-  assert.equal(busy.while_you_were_away.changes, 10);
-  assert.ok(busy.while_you_were_away.by_other_agents.every((x) => x.by.startsWith('Reviewer')));
+  assert.equal(busy.done.by_other_agents, 10, 'a count, not the list');
   assert.equal((await a.use('standup')).mode, 'up_to_date');
 });
 
@@ -721,7 +742,7 @@ test('STATE-12 an issue tested throughout is to verify, not done, and is not off
   assert.deepEqual(next.work.find((w) => w.item === 'issue-30').behaviours.map((b) => b.id), ['HB-02'], 'of a partly built issue, only what has no test');
   assert.ok(!next.work.some((w) => w.item === 'issue-31'), 'wholly tested work is not');
   const s = await a.use('standup');
-  assert.deepEqual(s.to_verify.find((x) => x.item === 'issue-31').behaviours, ['AB-01']);
+  assert.equal(s.outstanding.to_verify, 1);
   assert.deepEqual(next.to_verify, ['issue-31']);
 });
 
@@ -830,7 +851,7 @@ test('HANDOFF-06 HANDOFF-10 an open session takes a build request by claiming it
   const b = await agent('Reviewer');
 
   const up = await a.use('standup');
-  assert.deepEqual(up.build_requests.map((r) => [r.item, r.behaviours, r.requested_by]), [['issue-10', ['ZOOM-01'], 'Ken']]);
+  assert.deepEqual([up.next.build_request.item, up.next.build_request.behaviours, up.next.build_request.requested_by, up.outstanding.build_requests], ['issue-10', ['ZOOM-01'], 'Ken', 1]);
   assert.match(up.first_step, /Ken asked for #10 Zoom to be built: claim\(behaviours: \["ZOOM-01"\]\)/);
   const took = await a.use('claim', {});
   assert.deepEqual(took.claimed, ['ZOOM-01'], 'the request comes before the higher-priority work next_work would offer');
@@ -1000,7 +1021,8 @@ test('REPORT-04 REPORT-05 REPORT-06 a bug report is a draft bug in its own refin
   assert.ok(!(await a.use('next_work')).work.some((w) => w.item === `node-${made.node.id}`), 'a draft is not work');
 
   const up = await a.use('standup');
-  const [note] = up.addressed_to_you.annotations;
+  assert.equal(up.queue[0].item, `node-${made.node.id}`);
+  const [note] = (await a.use('inbox', { item: `node-${made.node.id}` })).addressed_to_you;
   assert.equal(note.item, `node-${made.node.id}`);
   assert.match(up.first_step, /^Act on what Ken addressed to you/);
   assert.match(note.prompt, /bug report/);
@@ -1055,7 +1077,8 @@ test('ADOPT-20 a person\'s own edit goes to an agent when they say Refine, with 
     assert.match(edit.prompt, part);
   assert.ok(!(await b.use('zoom')).addressed_to_you_now, 'it is the first agent\'s');
   const up = await a.use('standup');
-  assert.equal(up.addressed_to_you.edits[0].refinement, cs.id);
+  assert.deepEqual(up.queue.map((q) => [q.kind, q.item]), [['edit', 'issue-11']]);
+  assert.equal((await a.use('inbox', { item: 'issue-11' })).addressed_to_you[0].refinement, cs.id);
   assert.match(up.first_step, /^Answer Ken's change to #11 Claims in their refinement/);
   const [open] = (await a.use('context', { issue: 'issue-11' })).open_refinements;
   assert.deepEqual([open.refinement, open.by, open.changes[0], open.waiting_on, open.proposed_markdown], [cs.id, 'Ken', 'changed CL-01', undefined, thinking], 'a person\'s refinement can be found from the item, and read whole: once shared it waits on nobody, to adopt or refine like anyone\'s');
@@ -1072,14 +1095,15 @@ test('ADOPT-20 a person\'s own edit goes to an agent when they say Refine, with 
   assert.deepEqual(done.ready_for_adoption, ['CL-01'], 'a clean revision, into his refinement');
   const after = (await rest('GET', `/api/projects/${pid}/changesets`)).changesets.find((c) => c.id === cs.id).items[0];
   assert.ok(after.looked && after.readyForAdoption, 'an agent has looked, and marked it ready');
-  assert.ok(!(await a.use('standup')).addressed_to_you.edits, 'nothing left to hand over');
+  assert.ok(!(await a.use('standup')).queue?.some((q) => q.kind === 'edit'), 'nothing left to hand over');
 
   await rest('PUT', `/api/projects/${pid}/changesets/${cs.id}/items`, { key: 'issue-11', title: claims.title, markdown: thinking });
   const again = (await rest('GET', `/api/projects/${pid}/changesets`)).changesets.find((c) => c.id === cs.id).items[0];
   assert.ok(!again.readyForAdoption && !again.looked && again.writing, 'his next edit is his turn again');
-  assert.ok(!(await a.use('standup')).addressed_to_you.edits, 'still his until he says Refine');
+  assert.ok(!(await a.use('standup')).queue?.some((q) => q.kind === 'edit'), 'still his until he says Refine');
   await rest('POST', `/api/projects/${pid}/changesets/${cs.id}/items/issue-11/refine`, {});
-  assert.equal((await a.use('standup')).addressed_to_you.edits?.[0].refinement, cs.id, 'then it comes back to an agent');
+  assert.ok((await a.use('standup')).queue?.some((q) => q.kind === 'edit'), 'then it comes back to an agent');
+  assert.equal((await a.use('inbox', { item: 'issue-11' })).addressed_to_you.find((n) => n.edit).refinement, cs.id);
 });
 
 test('LIFE-11 LIFE-12 LIFE-13 an archived item marked for deletion is read by no agent, its links and the mentions of it go, and naming it says when it goes', async () => {
@@ -1171,7 +1195,8 @@ test('QUEUE-01 everything people leave for agents is one queue, oldest first, ea
   assert.deepEqual(queue.map((q) => [q.kind, q.item, q.by]), [['comment', 'issue-11', 'Ken'], ['answer', 'issue-11', 'Ken'], ['edit', 'issue-11', 'Ken']], 'one list, oldest first');
   assert.deepEqual(queue.map((q) => q.state), ['taken', 'waiting', 'taken'], 'what the standup handed over is taken; the answer waits for its asker');
   assert.equal(queue[0].taken_by, `Reviewer (${b.id})`);
-  assert.ok(queue[0].until > queue[0].at);
+  const [held] = (await b.use('inbox')).queue;
+  assert.ok(held.until > held.at, 'taken for a while, then free again');
 
   // Handled, an action leaves the queue: a reply in the comment's thread.
   await b.use('reply', { annotation: comment.id, item: 'issue-11', text: 'Rewrote the Why.' });

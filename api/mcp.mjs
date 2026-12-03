@@ -50,7 +50,7 @@ const STANDUP_PROMPT = [
   '- open pull requests from this branch, if the gh CLI is available (gh pr list --head <branch> --json number,title,state).',
   'Leave out anything you can\'t find; nothing is required.',
   '',
-  'Then call the standup tool with them. Present its report briefly, in plain words: what is addressed to me, what I hold and what is ready next, how my copy and GitHub differ, my work in progress, and, after a while away, what changed and where I left off. Then act on its first step yourself, without waiting for me (CONN-08): carry on with what you hold, or claim what is ready, and build it to a pull request. Raise anything you can\'t settle alone with ask() on the item and keep building what doesn\'t depend on the answer; if nothing can go on, handoff() with a note. Never leave a claim idle.',
+  'Then call the standup tool with them. Present its report the way a Daily Scrum goes, in a few plain lines: what was done, what is next, and what is in the way, then what waits in the queue. Then act on its first step yourself, without waiting for me (CONN-08): carry on with what you hold, or claim what is ready, and build it to a pull request. Raise anything you can\'t settle alone with ask() on the item and keep building what doesn\'t depend on the answer; if nothing can go on, handoff() with a note. Never leave a claim idle.',
 ].join('\n');
 
 const PROMPTS = {
@@ -141,7 +141,7 @@ export function createMcp({ model, agents, call, log = console }) {
     },
 
     standup: {
-      description: 'Start each session here, with your local git state: what is addressed to you, what you hold and what is ready next, how your copy and GitHub differ, your work in progress, and a first step. The first time it onboards; after a while away it regroups: what changed and where you left off.',
+      description: 'Start each session here, with your local git state. A Daily Scrum, kept short: what was done since you last stood up, what is next (what you hold, then what is ready), what blocks you, the queue of what people left for agents, counts of the rest, and a first step. Each line is a pointer, never the detail: inbox(item) opens what the queue holds with its prompt, next_work() lists the ready work, context(item) reads one item. The first time it also onboards.',
       input: {
         branch: { type: 'string' },
         upstream: { type: 'string' },
@@ -370,10 +370,17 @@ export function createMcp({ model, agents, call, log = console }) {
     },
 
     inbox: {
-      description: 'What people have addressed to you with @Claude, handed to you now: each comment with the prompt to act on it, and the whole queue of what people left for agents, oldest first (QUEUE-01). Every other tool\'s result carries these too, as addressed_to_you_now; a channel or a watch can call this alone to hear them within seconds.',
-      input: {},
+      description: 'What people have left for you. Without an item: comments addressed to you with @Claude, handed to you now with their prompts, and the whole queue of what people left for agents, oldest first, each a pointer (QUEUE-01). With an item: everything the queue holds for it, opened with its prompt (comments, a person\'s edits in a refinement, answers to apply), and taken by you. Every other tool\'s result carries fresh @-comments too, as addressed_to_you_now; a channel or a watch can call this alone to hear them within seconds.',
+      input: { item: { ...place, description: 'An item from the queue, to open what it holds with its prompt: issue-12, 12, or a node id.' } },
       writes: true,
-      async run({ pid, agent }) {
+      async run({ pid, agent }, args) {
+        if (args.item != null) {
+          const { nodes, marked } = await mapOf(pid);
+          const key = keyOf(find(nodes, args.item, marked));
+          const held = await agents.addressed(pid, agent, { fresh: false, itemKey: key });
+          const answers = (await agents.answersToApply(pid, { nodes })).filter((a) => a.question.itemKey === key && (a.forAnyone || a.asker === agent.id)).map(answerOf);
+          return { item: key, addressed_to_you: held.map(addressedOf), ...(answers.length ? { answers_to_apply: answers } : {}), [IMAGES]: await imagesOf(pid, held.map((n) => n.photo)) };
+        }
         const now = await agents.addressed(pid, agent);
         const queue = await agents.queueOf(pid, { agent });
         return { addressed_to_you_now: now.map(addressedOf), ...(queue.length ? { queue } : {}), [IMAGES]: await imagesOf(pid, now.map((n) => n.photo)) };
