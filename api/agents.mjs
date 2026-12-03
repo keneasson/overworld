@@ -464,12 +464,14 @@ export function createAgents({ model, clock = Date.now, callsPerMinute = CALLS_P
   }
 
   /**
-   * Annotations addressed to agents (#15 NOTE-17). Each goes to the first agent to call after it is posted, or to the
+   * Annotations addressed to agents (#15 NOTE-17), from the agents' queue (#768 QUEUE-01). Each goes to the first agent to call after it is posted, or to the
    * agent it names, and stays that agent's for a claim's length; after that it is any agent's again. With `fresh`,
    * only those handed over by this call; otherwise every one this agent holds. Each comes with its prompt (NOTE-18).
    */
   async function addressed(projectId, agent, { fresh = true } = {}) {
-    const rows = await model.inbox.list(projectId);
+    // Answers and adoptions are in the queue too (QUEUE-01), but reach agents their own way: answers with their prompts
+    // (answersToApply), adoptions in the queue's listing (queueOf).
+    const rows = (await model.queue.list(projectId)).filter((r) => r.kind !== 'answer' && r.kind !== 'adoption');
     if (!rows.length) return [];
     const now = clock();
     const free = (r) => !r.deliveredTo || now - Date.parse(r.deliveredAt) > CLAIM_MINUTES.default * 60_000;
@@ -485,21 +487,21 @@ export function createAgents({ model, clock = Date.now, callsPerMinute = CALLS_P
         const item = cs?.status === 'open' ? cs.items.find((it) => it.key === r.itemKey) : null;
         // Shared with Done, it reaches an agent too, until one has looked (Ken, 2026-11-28: agents are authors like anyone).
         if (!item || !awaitsAgent(cs, item)) {
-          await model.inbox.delete(projectId, r.id);
+          await model.queue.remove(projectId, r.id);
           continue;
         }
-        if (handing.includes(r)) await model.inbox.put(projectId, { ...r, deliveredTo: agent.id, deliveredAt: iso(now) });
+        if (handing.includes(r)) await model.queue.put(projectId, { ...r, deliveredTo: agent.id, deliveredAt: iso(now) });
         out.push({ edit: { id: r.id, refinement: cs.id, itemKey: r.itemKey, author: cs.author }, prompt: editPrompt({ nodes, refinement: cs, item }) });
         continue;
       }
       const comments = await model.comments.list(projectId, r.itemKey);
       let note = comments.find((c) => c.id === r.id);
       if (!note || isDismissed(note)) {
-        await model.inbox.delete(projectId, r.id);
+        await model.queue.remove(projectId, r.id);
         continue;
       }
       if (handing.includes(r)) {
-        await model.inbox.put(projectId, { ...r, deliveredTo: agent.id, deliveredAt: iso(now) });
+        await model.queue.put(projectId, { ...r, deliveredTo: agent.id, deliveredAt: iso(now) });
         note = { ...note, delivery: { ...note.delivery, state: 'delivered', to: `${agent.name} (${agent.id})`, at: iso(now) } };
         await model.comments.put(projectId, note);
       }
@@ -508,6 +510,49 @@ export function createAgents({ model, clock = Date.now, callsPerMinute = CALLS_P
       const photo = note.anchor?.photo ? await model.photos.get(projectId, { itemKey: r.itemKey, id: note.anchor.photo }) : null;
       out.push({ note, prompt: notePrompt({ nodes, comments, note, refinement, photo }), ...(photo ? { photo } : {}) });
     }
+    return out;
+  }
+
+  /**
+   * The agents' queue as one list, oldest first (#768 QUEUE-01): every action a person left for agents, each waiting, or
+   * taken by an agent until its hold runs out. Handled ones have left it: a reply takes a comment out, applying an answer
+   * takes it out here, and an adoption leaves once an agent has been shown it (its record stays in the refinement).
+   */
+  async function queueOf(projectId, { nodes, agent } = {}) {
+    const now = clock();
+    let rows = await model.queue.list(projectId);
+    if (!rows.length) return [];
+    nodes ??= (await readMap(projectId)).nodes;
+    const answers = rows.filter((r) => r.kind === 'answer');
+    if (answers.length) {
+      const onMap = await questionsOnMap(model, projectId, nodes);
+      const byKey = new Map(nodes.map((n) => [keyOf(n), n]));
+      for (const r of answers) {
+        const q = onMap.find((x) => x.itemKey === r.itemKey && x.id === r.question);
+        if (q && awaitsApplying(q, byKey.get(q.itemKey))) continue;
+        await model.queue.remove(projectId, r.id);
+        rows = rows.filter((x) => x !== r);
+      }
+    }
+    const names = new Map((await model.agents.list(projectId)).map((a) => [a.id, `${a.name} (${a.id})`]));
+    const title = (key) => nodes.find((n) => keyOf(n) === key)?.title ?? key;
+    const hold = CLAIM_MINUTES.default * 60_000;
+    const out = rows.map((r) => {
+      const taken = r.deliveredTo && now - Date.parse(r.deliveredAt) <= hold;
+      return {
+        kind: r.kind ?? 'comment',
+        item: r.itemKey,
+        title: title(r.itemKey),
+        ...(r.by ? { by: r.by } : {}),
+        at: r.at,
+        ...(r.question ? { question_id: r.question } : {}),
+        ...(r.behaviours?.length ? { behaviours: r.behaviours } : {}),
+        state: taken ? 'taken' : 'waiting',
+        ...(taken ? { taken_by: names.get(r.deliveredTo) ?? r.deliveredTo, until: iso(Date.parse(r.deliveredAt) + hold) } : {}),
+      };
+    });
+    // Shown to an agent, an adoption is handled: it was news, and nothing more is asked of it.
+    if (agent) for (const r of rows.filter((x) => x.kind === 'adoption')) await model.queue.remove(projectId, r.id);
     return out;
   }
 
@@ -625,8 +670,11 @@ export function createAgents({ model, clock = Date.now, callsPerMinute = CALLS_P
     const unsaved = pending.filter((n) => n.sync && n.sync !== 'saving').map((n) => ({ item: keyOf(n), title: n.title, state: n.sync }));
     const holding = held.map((item) => ({ item, title: title(item), behaviours: mine.filter((c) => c.item === item).map((c) => c.behaviour), until: mine.find((c) => c.item === item).until }));
 
+    // The whole queue, oldest first (QUEUE-01), read after what was handed over just now.
+    const queue = await queueOf(projectId, { nodes: data.nodes, agent });
     const report = {
       mode,
+      ...(queue.length ? { queue } : {}),
       ...(last ? { last_connected: last.at, away: span(now - Date.parse(last.at)) } : {}),
       addressed_to_you: {
         ...(notes.some((n) => n.note) ? { annotations: notes.filter((n) => n.note).map(noteOf) } : {}),
@@ -673,7 +721,7 @@ export function createAgents({ model, clock = Date.now, callsPerMinute = CALLS_P
     return report;
   }
 
-  return { callsPerMinute, standup, addressed, buildRequests, buildNotes, buildPlan, requestBuild, pullClosed, deployed, applyNotes, answersToApply, applyAnswers, issueToken, revoke, authenticate, liveClaims, claim, handoff, remember, record, withinLimit, once };
+  return { callsPerMinute, standup, addressed, queueOf, buildRequests, buildNotes, buildPlan, requestBuild, pullClosed, deployed, applyNotes, answersToApply, applyAnswers, issueToken, revoke, authenticate, liveClaims, claim, handoff, remember, record, withinLimit, once };
 }
 
 /** An annotation addressed to an agent, as its tools show it: who said what, where, and the prompt to act on it. */

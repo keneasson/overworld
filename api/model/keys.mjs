@@ -7,7 +7,8 @@
 //   Changeset PROJECT#<id>    CHANGESET#<changesetId>
 //   Comment   PROJECT#<id>    COMMENT#<itemKey>#<commentId>
 //   Question  PROJECT#<id>    ASK#<itemKey>#<questionId>  who asked and answered an item's open question, and when (#68)
-//   Inbox     PROJECT#<id>    INBOX#<commentId>  an annotation addressed to an agent, until an agent replies (#15 NOTE-17)
+//   Queue     PROJECT#<id>    INQUEUE#<at>#<id>  an action a person left for agents, oldest first, until one has handled it (#768 QUEUE-01)
+//   Inbox     PROJECT#<id>    INBOX#<commentId>  the queue before QUEUE-01, read until its last rows are handled
 //   Node with a sync state, or new in a refinement   PENDING#<id> <itemKey>  sparse: only nodes not yet in line with their store
 //   Sync job  PROJECT#<id>    JOB#<savedAt>#<itemKey>   the outbox: a saved item still to reach its store
 //   Lease     PROJECT#<id>    LEASE#sync         who is syncing this project, until when
@@ -114,6 +115,8 @@ export const keys = {
   clientErrorsSince: (at) => ({ pk: 'ERRORS', skFrom: `ERROR#${at}`, skTo: 'ERROR#~' }),
   question: (projectId, { itemKey, id }) => ({ PK: projectPartition(projectId), SK: `ASK#${itemKey}#${id}` }),
   questionsOf: (projectId, itemKey = '') => ({ pk: projectPartition(projectId), skBeginsWith: `ASK#${itemKey ? `${itemKey}#` : ''}` }),
+  queue: (projectId, at, id) => ({ PK: projectPartition(projectId), SK: `INQUEUE#${at}#${id}` }),
+  queueOf: (projectId) => ({ pk: projectPartition(projectId), skBeginsWith: 'INQUEUE#' }),
   inbox: (projectId, id) => ({ PK: projectPartition(projectId), SK: `INBOX#${id}` }),
   inboxOf: (projectId) => ({ pk: projectPartition(projectId), skBeginsWith: 'INBOX#' }),
   finding: (projectId, key) => ({ PK: projectPartition(projectId), SK: `COHERE#${key}` }),

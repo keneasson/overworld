@@ -28,21 +28,34 @@ export function comments(table) {
   };
 }
 
-// What is addressed to agents (#15 NOTE-17): one small row per annotation, so each agent call finds what is waiting
-// in one short query, without reading every comment in the project.
-export function inbox(table) {
+// The agents' queue (#768 QUEUE-01): one small row per action a person left for agents (a comment, a Done revision, an
+// answer, an adoption), keyed by when it happened, so the whole queue, oldest first, is one short query. Rows from before
+// it (INBOX#<id>) are read too, and move to the queue's keys the first time they are written.
+export function queue(table) {
+  const legacy = (r) => r.SK?.startsWith('INBOX#');
+  const all = async (projectId) => {
+    const [rows, old] = await Promise.all([table.query(keys.queueOf(projectId)), table.query(keys.inboxOf(projectId))]);
+    return [...rows, ...old].sort((a, b) => String(a.at).localeCompare(String(b.at)) || String(a.id).localeCompare(String(b.id)));
+  };
+  const drop = (projectId, r) => table.delete(legacy(r) ? keys.inbox(projectId, r.id) : keys.queue(projectId, r.at, r.id));
   return {
-    /** Everything waiting for an agent, oldest first. Query begins_with(SK, INBOX#). */
+    /** Everything waiting for or taken by an agent, oldest first. Query begins_with(SK, INQUEUE#), which sorts before NODE# so a map read never reaches it. */
     async list(projectId) {
-      return (await table.query(keys.inboxOf(projectId))).map(strip);
+      return (await all(projectId)).map(strip);
     },
-    /** PutItem: waiting, or handed to an agent. */
+    /** PutItem: a new action joins the queue at its time; one already there with the same id moves to that time. */
+    async add(projectId, row) {
+      for (const r of (await all(projectId)).filter((x) => x.id === row.id)) await drop(projectId, r);
+      await table.put({ ...keys.queue(projectId, row.at, row.id), entity: 'queue', ...row });
+    },
+    /** PutItem: a row as listed, changed in place (taken by an agent), keeping its place in the queue. */
     async put(projectId, row) {
-      await table.put({ ...keys.inbox(projectId, row.id), entity: 'inbox', ...row });
+      for (const r of (await all(projectId)).filter((x) => x.id === row.id && legacy(x))) await drop(projectId, r);
+      await table.put({ ...keys.queue(projectId, row.at, row.id), entity: 'queue', ...row });
     },
-    /** DeleteItem: an agent has replied. */
-    async delete(projectId, id) {
-      await table.delete(keys.inbox(projectId, id));
+    /** DeleteItem: handled, it leaves the queue (its record stays where it was handled: the thread, the refinement). */
+    async remove(projectId, id) {
+      for (const r of (await all(projectId)).filter((x) => x.id === id)) await drop(projectId, r);
     },
   };
 }

@@ -1149,3 +1149,31 @@ test('SETTLE-05 a settled item\'s unbuilt behaviours are offered as ready work, 
   assert.deepEqual(offered?.behaviours.map((b) => b.id), ['DEP-01']);
   assert.ok((await a.use('claim', { behaviours: ['DEP-01'] })).claimed);
 });
+
+test('QUEUE-01 everything people leave for agents is one queue, oldest first, each waiting or taken, and a handled one leaves it', async () => {
+  const { rest, pid, agent, clock } = await setup();
+  const asker = await agent('Builder');
+  await asker.use('standup');
+  const { question } = await asker.use('ask', { place: 'issue-11', question: 'How long should a claim last?' });
+  // Ken leaves three things while no agent is running: an @Claude comment, an answer, and a revision he hands on.
+  clock.now += 60_000;
+  const { comment } = await annotate(rest, pid, { text: '@Claude this Why says nothing' });
+  clock.now += 60_000;
+  await rest('POST', `/api/projects/${pid}/questions/issue-11/${question}/answer`, { text: 'Two hours.', by: 'Ken' });
+  clock.now += 60_000;
+  const claims = (await rest('GET', `/api/projects/${pid}`)).nodes.find((n) => n.title === '#11 Claims');
+  const { changeset: cs } = await rest('POST', `/api/projects/${pid}/changesets`, { author: 'Ken' });
+  await rest('PUT', `/api/projects/${pid}/changesets/${cs.id}/items`, { key: 'issue-11', title: claims.title, markdown: claims.body.replace('then it is held.', 'then it is held for two hours.') });
+  await rest('POST', `/api/projects/${pid}/changesets/${cs.id}/items/issue-11/refine`, {});
+
+  const b = await agent('Reviewer');
+  const { queue } = await b.use('standup');
+  assert.deepEqual(queue.map((q) => [q.kind, q.item, q.by]), [['comment', 'issue-11', 'Ken'], ['answer', 'issue-11', 'Ken'], ['edit', 'issue-11', 'Ken']], 'one list, oldest first');
+  assert.deepEqual(queue.map((q) => q.state), ['taken', 'waiting', 'taken'], 'what the standup handed over is taken; the answer waits for its asker');
+  assert.equal(queue[0].taken_by, `Reviewer (${b.id})`);
+  assert.ok(queue[0].until > queue[0].at);
+
+  // Handled, an action leaves the queue: a reply in the comment's thread.
+  await b.use('reply', { annotation: comment.id, item: 'issue-11', text: 'Rewrote the Why.' });
+  assert.deepEqual((await b.use('inbox')).queue.map((q) => q.kind), ['answer', 'edit']);
+});

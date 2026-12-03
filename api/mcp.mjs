@@ -370,12 +370,13 @@ export function createMcp({ model, agents, call, log = console }) {
     },
 
     inbox: {
-      description: 'What people have addressed to you with @Claude, handed to you now: each comment with the prompt to act on it. Every other tool\'s result carries these too, as addressed_to_you_now; a channel or a watch can call this alone to hear them within seconds.',
+      description: 'What people have addressed to you with @Claude, handed to you now: each comment with the prompt to act on it, and the whole queue of what people left for agents, oldest first (QUEUE-01). Every other tool\'s result carries these too, as addressed_to_you_now; a channel or a watch can call this alone to hear them within seconds.',
       input: {},
       writes: true,
       async run({ pid, agent }) {
         const now = await agents.addressed(pid, agent);
-        return { addressed_to_you_now: now.map(addressedOf), [IMAGES]: await imagesOf(pid, now.map((n) => n.photo)) };
+        const queue = await agents.queueOf(pid, { agent });
+        return { addressed_to_you_now: now.map(addressedOf), ...(queue.length ? { queue } : {}), [IMAGES]: await imagesOf(pid, now.map((n) => n.photo)) };
       },
     },
 
