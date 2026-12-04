@@ -1386,19 +1386,16 @@ button.danger.armed {
   color: #fff;
 }
 
-/* ---------- bottom-left: layers + legend ---------- */
+/* ---------- bottom right, beside the map controls: layers + legend, clear of the editor on the left ---------- */
 .bottom-left {
   position: absolute;
   z-index: 10;
-  left: 12px;
+  right: 64px;
   bottom: 24px;
   display: flex;
+  flex-direction: row-reverse;
   align-items: flex-end;
   gap: 10px;
-  transition: left 0.2s;
-}
-.panel-open:not(.mobile) .bottom-left {
-  left: 424px;
 }
 .layer-btn {
   display: flex;
@@ -1422,7 +1419,7 @@ button.danger.armed {
 }
 .layer-sheet {
   position: absolute;
-  left: 0;
+  right: 0;
   bottom: 76px;
   width: min(460px, calc(100vw - 24px));
   max-height: min(70vh, 620px);
@@ -2034,7 +2031,13 @@ button.danger.armed {
   }
   .bottom-left {
     left: 12px;
+    right: auto;
+    flex-direction: row;
     bottom: calc(16px + env(safe-area-inset-bottom));
+  }
+  .layer-sheet {
+    left: 0;
+    right: auto;
   }
   .legend {
     max-width: calc(100vw - 150px);
