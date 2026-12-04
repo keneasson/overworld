@@ -163,6 +163,28 @@ export function questionPlaces(doc, questions = []) {
   return out;
 }
 
+/**
+ * Where each "Answer:" is in the item's Open questions section, so it stands out with a green check (#68 ANSWER-10): an
+ * answer is a person's decision, and the first thing the eye should find there.
+ * @returns {{ from: number, to: number }[]} the range of the word "Answer:" itself
+ */
+export function answerMarks(doc) {
+  const out = [];
+  let section = null;
+  doc.forEach((node, offset) => {
+    if (node.type.name === 'heading' && node.attrs.level === 2) section = canonical(node.textContent.trim());
+    else if (section === 'Open questions')
+      node.descendants((child, pos) => {
+        // At the start of a line: its own text, or after a line break inside the question's paragraph.
+        if (child.isText) for (const m of child.text.matchAll(/(^|\n)[ \t]*(answer:)/gi)) {
+          const from = offset + 1 + pos + m.index + m[0].length - m[2].length;
+          out.push({ from, to: from + m[2].length });
+        }
+      });
+  });
+  return out;
+}
+
 // A question's Answer control (ANSWER-01), directly under it in the text.
 function answerControl(id, onAnswer) {
   return () => {
@@ -190,6 +212,7 @@ function decorate(doc, opts) {
     if (g.on === 'section') out.push(Decoration.widget(g.pos, sectionGap(g.name), { side: -1, key: `gap:${g.name}`, ignoreSelection: true, stopEvent: () => true }));
     else out.push(Decoration.node(g.from, g.to, { class: 'no-id', title: 'No behaviour ID: tests and comments have nothing to hold on to' }));
   }
+  for (const a of answerMarks(doc)) out.push(Decoration.inline(a.from, a.to, { class: 'answer-mark' }));
   for (const q of questionPlaces(doc, opts.questions)) out.push(Decoration.widget(q.pos, answerControl(q.id, opts.onAnswer), { side: 1, key: `answer:${q.id}`, ignoreSelection: true, stopEvent: () => true }));
   let section = null;
   doc.forEach((node, offset) => {

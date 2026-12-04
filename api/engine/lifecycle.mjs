@@ -7,10 +7,12 @@
 //   Done            closed as completed            -> done
 //   Archived        closed as not planned          -> rejected (shown as Archived, drawn as a ruin)
 //
-// Evidence beats labels: an open "## Open questions" section means a decision is needed, and an
+// Evidence beats labels: an unanswered question in "## Open questions" means a decision is needed, and an
 // open pull request that closes the issue means it is in progress, whatever the label says.
 // A question is quick to answer, so it never puts work in the Fog; Fog is behaviour nobody knows yet.
 // Repositories that use no status labels keep the older reading of labels and assignees.
+
+import { questionsOf } from '../../shared/questions.js';
 
 const STATUS_LABEL = /^status:\s*(draft|needs[- ]decision|ready|in[- ]progress)$/i;
 const FROM_LABEL = { draft: 'idea', 'needs-decision': 'needs_decision', ready: 'ready', 'in-progress': 'in_progress' };
@@ -28,12 +30,16 @@ export function closedByOpenPrs(prs) {
   return out;
 }
 
-/** The text of the "## Open questions" section, without comments or "None". */
+/**
+ * The text of the "## Open questions" section, without comments or "None", while any question in it is unanswered. A
+ * question with its answer written under it is answered, not open: an agent writes it into the spec (#68 ANSWER-10).
+ */
 export function openQuestions(body = '') {
   const m = body.match(/^##\s+Open questions\s*$([\s\S]*?)(?=^##\s|^---\s*$|(?![\s\S]))/im);
   if (!m) return '';
   const text = m[1].replace(/<!--[\s\S]*?-->/g, '').trim();
-  return /^(none|n\/a|no open questions)\b/i.test(text) ? '' : text;
+  if (/^(none|n\/a|no open questions)\b/i.test(text)) return '';
+  return questionsOf(`## Open questions\n\n${text}\n`).some((q) => !q.answer) ? text : '';
 }
 
 /**

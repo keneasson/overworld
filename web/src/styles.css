@@ -2162,6 +2162,27 @@ button.danger.armed {
   text-decoration: underline wavy #d97706 1px;
   text-underline-offset: 3px;
 }
+/* An answer stands out: a green check before its "Answer:" (#68 ANSWER-10). */
+.issue-doc-text .answer-mark {
+  color: var(--answer, #16a34a);
+  font-weight: 600;
+}
+.issue-doc-text .answer-mark::before {
+  content: '✓';
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 1.05em;
+  height: 1.05em;
+  margin-right: 0.35em;
+  border-radius: 3px;
+  background: var(--answer, #16a34a);
+  color: #fff;
+  font-size: 0.85em;
+  font-weight: 700;
+  line-height: 1;
+  vertical-align: 0.05em;
+}
 /* An open question's Answer control, directly under it in the text (#68 ANSWER-01). */
 .issue-doc-text .answer-control {
   margin: -0.3em 0 0.55em;

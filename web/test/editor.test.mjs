@@ -7,7 +7,7 @@ import { liftListItem, sinkListItem } from '@tiptap/pm/schema-list';
 import { editableOf, firstPlace, isWellFormed, itemKeyOf, newItemMarkdown, parseIssue, placeOf, sectionText } from '@shared/issue-shape.js';
 import { EXTENSIONS, parseMarkdown, throughEditor } from '../src/editor/rich-text.js';
 import { fromDocument, toDocument } from '../src/editor/document.js';
-import { gaps, hintAt, openWithBodies, questionPlaces, sectionBodies, swapIds } from '../src/editor/shape-extension.js';
+import { answerMarks, gaps, hintAt, openWithBodies, questionPlaces, sectionBodies, swapIds } from '../src/editor/shape-extension.js';
 import { questionsIn } from '@shared/questions.js';
 import { commentHtml } from '../src/editor/comment-text.js';
 import { linkAt } from '../src/editor/issue-links.js';
@@ -320,4 +320,10 @@ test('ANSWER-01 each unanswered question has its Answer control directly under i
   const pdoc = schema.nodeFromJSON(parseMarkdown(prose));
   assert.equal(questionPlaces(pdoc, questionsIn('issue-20', prose)).length, 1, 'a question written as prose has one too');
   assert.deepEqual(questionPlaces(doc, []), [], 'a question only in a draft waits until it is accepted');
+});
+
+test('ANSWER-10 an answer stands out: its "Answer:" is marked, in Open questions only', () => {
+  const markdown = '## Why\n\nAnswer: not a question here.\n\n## Open questions\n\n- Opus alone, or Haiku first?\nAnswer: Haiku first.\n- Which provider?\n';
+  const doc = schema.nodeFromJSON(openWithBodies(parseMarkdown(markdown), schema));
+  assert.deepEqual(answerMarks(doc).map((m) => doc.textBetween(m.from, m.to)), ['Answer:']);
 });
