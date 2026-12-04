@@ -164,7 +164,7 @@ export function questionPlaces(doc, questions = []) {
 }
 
 /**
- * Where each "Answer:" is in the item's Open questions section, so it stands out with a green check (#68 ANSWER-10): an
+ * Where each "Answer:" is in the item's Open questions section, so it stands out in green text (#68 ANSWER-10): an
  * answer is a person's decision, and the first thing the eye should find there.
  * @returns {{ from: number, to: number }[]} the range of the word "Answer:" itself
  */
