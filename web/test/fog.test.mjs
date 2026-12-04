@@ -131,7 +131,9 @@ function recorder() {
     }
     lineTo() {}
     closePath() {}
-    arc() {}
+    arc(x, y, r) {
+      this.r = r;
+    }
     rect() {}
     quadraticCurveTo() {}
     bezierCurveTo() {}
@@ -214,4 +216,17 @@ test('FOG-01 PLACE-02 a place in the Fog keeps its cloud over the open land betw
   const k2 = 1400 / clear.size;
   drawMap(c2, scene, { x: 600 - clear.label[0] * k2, y: 400 - clear.label[1] * k2, k: k2, width: 1200, height: 800, dpr: 1 }, { lens, T: thresholds(1200, 800), time: 3 });
   assert.ok(!o2.some((o) => cloud(o) && o.args[0]?.rings === scene.kidsOf(scene.tree.byId.get('clear')).length + 1), 'no cloud over a worked-out block');
+});
+
+test('FOG-01 zoomed far out, fog too small to see still shows as cloud you can find', () => {
+  const scene = street();
+  const lens = LENS_BY_ID.definition;
+  const { ctx, ops } = recorder();
+  const g = scene.geo.get('area');
+  const k = 40 / g.size; // the whole area is 40 pixels across: every part in it is a speck
+  const [cx, cy] = g.label;
+  drawMap(ctx, scene, { x: 600 - cx * k, y: 400 - cy * k, k, width: 1200, height: 800, dpr: 1 }, { lens, T: thresholds(1200, 800), time: 3 });
+  const cloud = ops.filter((o) => o.op === 'fill' && typeof o.fill === 'object' && o.fill?.setTransform && o.args[0]?.r);
+  assert.ok(cloud.length, 'there is cloud');
+  assert.ok(Math.max(...cloud.map((o) => o.args[0].r * k)) * 2 >= 60, 'at least a thumb wide on screen, over where the fog is');
 });
