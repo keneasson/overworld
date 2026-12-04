@@ -205,18 +205,29 @@ export function Legend({ lens, tree, live }) {
   );
 }
 
-export function LayerButton({ scene, lensId, setLens, showLinks, setShowLinks, projection, setProjection, lenses = LENSES }) {
-  const [open, setOpen] = useState(false);
+export function LayerButton({ scene, lensId, setLens, showLinks, setShowLinks, projection, setProjection, lenses = LENSES, onOpen }) {
+  const [open, setOpenState] = useState(false);
+  const setOpen = (v) => {
+    setOpenState(v);
+    onOpen?.(v);
+  };
+  const box = useRef(null);
   const thumbs = useMemo(() => (open && scene ? Object.fromEntries(lenses.map((l) => [l.id, renderThumbnail(scene, l)])) : {}), [open, scene, lenses]);
   const current = lenses.find((l) => l.id === lensId);
   useEffect(() => {
     if (!open) return;
     const onKey = (e) => e.key === 'Escape' && setOpen(false);
+    // Layers closes when the person moves on to anything else on the page.
+    const onDown = (e) => box.current && !box.current.contains(e.target) && setOpen(false);
     window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
+    document.addEventListener('pointerdown', onDown);
+    return () => {
+      window.removeEventListener('keydown', onKey);
+      document.removeEventListener('pointerdown', onDown);
+    };
   }, [open]);
   return (
-    <>
+    <div className="layer-wrap" ref={box}>
       <button className="layer-btn" onClick={() => setOpen(!open)} aria-expanded={open} aria-label="Map layers">
         <Icon name="layers" />
         <span>Layers</span>
@@ -264,7 +275,7 @@ export function LayerButton({ scene, lensId, setLens, showLinks, setShowLinks, p
           <p className="muted small">Current: {current?.name}</p>
         </div>
       )}
-    </>
+    </div>
   );
 }
 
