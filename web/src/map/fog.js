@@ -73,8 +73,45 @@ export const FOG_LAYERS = [
 /** The fog's clock in seconds: it stands still for someone who asks their system for reduced motion (FOG-03). */
 export const fogClock = (seconds, reducedMotion) => (reducedMotion ? 0 : seconds);
 
-/** Where each cloud layer has drifted to after `t` seconds, in screen pixels, at a cloud scale `f`. */
-export const driftOf = (t, f = 1) => FOG_LAYERS.map((l) => ({ x: t * l.vx * f, y: t * l.vy * f }));
+/**
+ * Where each cloud layer has drifted to after `t` seconds, in screen pixels. The same speed at every zoom and for every
+ * size of cloud: a small patch zoomed out still rolls visibly while nobody touches the map.
+ */
+export const driftOf = (t) => FOG_LAYERS.map((l) => ({ x: t * l.vx, y: t * l.vy }));
+
+/**
+ * The smallest fog you can see, in screen pixels. A foggy part smaller than this on screen (a house, or a whole issue,
+ * zoomed out) still shows its cloud as a puff this big over where it is, so zoomed out you can tell where to zoom in,
+ * and puffs side by side drift together over the issue they're in (FOG-01).
+ */
+export const FOG_PUFF = 72;
+
+/** How thick a puff looks: a small share of fog is still visible from afar, a lot is thick (FOG-01). */
+export const puffWeight = (w) => Math.sqrt(Math.max(0, Math.min(1, w)));
+
+const puffs = new WeakMap();
+/** A soft round puff over a part too small to see, in world coordinates: five rings, thickest in the middle and fading out to its edge. */
+function puffOf(g, k) {
+  const [x0, y0, x1, y1] = g.bbox;
+  const r = (Math.max(g.size * k, FOG_PUFF) * 0.7) / k;
+  const key = `${Math.round(r * 1e4)}`;
+  let byR = puffs.get(g);
+  if (!byR) puffs.set(g, (byR = new Map()));
+  if (!byR.has(key)) {
+    const cx = (x0 + x1) / 2;
+    const cy = (y0 + y1) / 2;
+    byR.clear();
+    byR.set(
+      key,
+      [1, 0.84, 0.68, 0.52, 0.36].map((f) => {
+        const p = new Path2D();
+        p.arc(cx, cy, r * f, 0, Math.PI * 2);
+        return p;
+      }),
+    );
+  }
+  return byR.get(key);
+}
 
 const fogTiles = new Map();
 function fogTile(dark, seed) {
@@ -125,20 +162,36 @@ function fogTile(dark, seed) {
  * draws it over the land, its borders and its houses, and under every symbol, label, badge and pin (FOG-02).
  */
 export function drawFog(ctx, items, { k, t, dark, pathFor }) {
+  const small = (g) => g.size * k < FOG_PUFF;
   // A veil under the clouds, so even a gap between them still reads as fog.
   ctx.fillStyle = dark ? '#8d99ab' : '#eef1f5';
   for (const { g, w } of items) {
+    if (small(g)) {
+      for (const ring of puffOf(g, k)) {
+        ctx.globalAlpha = Math.min(1, puffWeight(w) * 0.2);
+        ctx.fill(ring);
+      }
+      continue;
+    }
     ctx.globalAlpha = Math.min(1, w * 0.62);
     ctx.fill(pathFor(g));
   }
+  const drift = driftOf(t);
   FOG_LAYERS.forEach((layer, i) => {
     const p = ctx.createPattern(fogTile(dark, layer.seed), 'repeat');
     ctx.fillStyle = p;
     for (const { g, w, s } of items) {
       // Clouds shrink with the region on screen, so a small region zoomed out still shows whole clouds, not a tint.
-      const f = Math.min(1, Math.max(0.18, s / 900)) * layer.scale;
-      const d = driftOf(t, f)[i];
+      const f = Math.min(1, Math.max(0.18, (small(g) ? FOG_PUFF * 2 : s) / 900)) * layer.scale;
+      const d = drift[i];
       p.setTransform(new DOMMatrix().translate(d.x / k, d.y / k).scale(f / k));
+      if (small(g)) {
+        for (const ring of puffOf(g, k)) {
+          ctx.globalAlpha = Math.min(1, puffWeight(w) * layer.alpha * 0.26);
+          ctx.fill(ring);
+        }
+        continue;
+      }
       ctx.globalAlpha = Math.min(1, w * layer.alpha);
       const path = pathFor(g);
       ctx.fill(path);
