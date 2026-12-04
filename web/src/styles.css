@@ -1406,12 +1406,13 @@ button.danger.armed {
   align-items: flex-end;
   gap: 10px;
 }
-/* Layers and the Legend aren't needed at once: the Legend steps aside while Layers is open. */
-.bottom-left.layers-open .legend {
+/* The two buttons stay put; what they open lies over them. The Legend opens upward over Layers, and Layers' sheet opens
+   over its own button. Both aren't needed at once: the Legend's key folds away while Layers is open. */
+.bottom-left.layers-open .legend-body {
   display: none;
 }
 .layer-wrap {
-  display: contents;
+  position: relative;
 }
 .layer-btn {
   display: flex;
@@ -1435,8 +1436,9 @@ button.danger.armed {
 }
 .layer-sheet {
   position: absolute;
+  z-index: 3;
   right: 0;
-  bottom: 74px;
+  bottom: 0;
   width: min(460px, calc(100vw - 24px));
   max-height: min(70vh, 620px);
   overflow: auto;
@@ -1535,6 +1537,7 @@ button.danger.armed {
   accent-color: var(--accent);
 }
 .legend {
+  position: relative;
   max-width: 260px;
   background: var(--surface);
   border-radius: 10px;
@@ -1556,9 +1559,17 @@ button.danger.armed {
   color: var(--muted);
 }
 .legend-body {
+  position: absolute;
+  z-index: 2;
+  right: 0;
+  bottom: calc(100% + 6px);
+  width: 260px;
   max-height: min(340px, 50vh);
   overflow: auto;
-  padding-bottom: 4px;
+  padding: 8px 0 4px;
+  background: var(--surface);
+  border-radius: 10px;
+  box-shadow: var(--shadow);
 }
 .legend ul {
   list-style: none;
@@ -2066,6 +2077,9 @@ button.danger.armed {
     max-width: calc(100vw - 150px);
   }
   .legend-body {
+    left: 0;
+    right: auto;
+    width: min(260px, calc(100vw - 24px));
     max-height: 160px;
   }
   .map-controls {
