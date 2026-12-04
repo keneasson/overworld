@@ -1386,16 +1386,32 @@ button.danger.armed {
   color: #fff;
 }
 
-/* ---------- bottom right, beside the map controls: layers + legend, clear of the editor on the left ---------- */
-.bottom-left {
+/* ---------- bottom right: Layers above the Legend, beside the map controls, clear of the editor on the left ---------- */
+.bottom-right {
   position: absolute;
   z-index: 10;
-  right: 64px;
+  right: 12px;
   bottom: 24px;
   display: flex;
-  flex-direction: row-reverse;
   align-items: flex-end;
   gap: 10px;
+}
+.bottom-right > .map-controls {
+  position: static;
+}
+.bottom-left {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 10px;
+}
+/* Layers and the Legend aren't needed at once: the Legend steps aside while Layers is open. */
+.bottom-left.layers-open .legend {
+  display: none;
+}
+.layer-wrap {
+  display: contents;
 }
 .layer-btn {
   display: flex;
@@ -1420,7 +1436,7 @@ button.danger.armed {
 .layer-sheet {
   position: absolute;
   right: 0;
-  bottom: 76px;
+  bottom: 74px;
   width: min(460px, calc(100vw - 24px));
   max-height: min(70vh, 620px);
   overflow: auto;
@@ -2029,11 +2045,18 @@ button.danger.armed {
   .panel-open .hint {
     display: none;
   }
+  .bottom-right {
+    display: contents;
+  }
   .bottom-left {
+    position: absolute;
+    z-index: 10;
     left: 12px;
-    right: auto;
     flex-direction: row;
     bottom: calc(16px + env(safe-area-inset-bottom));
+  }
+  .bottom-right > .map-controls {
+    position: absolute;
   }
   .layer-sheet {
     left: 0;

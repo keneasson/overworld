@@ -121,6 +121,7 @@ export function App() {
   const [selectedId, setSelectedId] = useState(initial.n);
   const [comments, setComments] = useState([]);
   const [commenting, setCommenting] = useState(false); // the Comment control (#15 NOTE-10)
+  const [layersOpen, setLayersOpen] = useState(false); // the Legend steps aside while Layers is open
   const [placePick, setPlacePick] = useState(null); // a place on the map picked to comment on: { id, x, y }
   const [resultsOpen, setResultsOpen] = useState(false);
   const [reporting, setReporting] = useState(false); // a bug report being written (#9 REPORT-01)
@@ -1168,26 +1169,29 @@ export function App() {
         </aside>
       )}
 
-      {tree && (
-        <div className="bottom-left">
-          <LayerButton
-            scene={scene}
-            lensId={lensId}
-            setLens={setLens}
-            showLinks={showLinks}
-            setShowLinks={setShowLinks}
-            projection={projection}
-            setProjection={setProjection}
-            lenses={lenses}
-          />
-          <Legend lens={lens} tree={tree} live={live} />
-        </div>
-      )}
-      {scene && (
-        <MapControls onZoom={(f) => mapRef.current?.zoomBy(f)} onOverview={() => mapRef.current?.overview()}>
-          {!inSheet && commentControl}
-        </MapControls>
-      )}
+      <div className="bottom-right">
+        {tree && (
+          <div className={`bottom-left${layersOpen ? ' layers-open' : ''}`}>
+            <LayerButton
+              onOpen={setLayersOpen}
+              scene={scene}
+              lensId={lensId}
+              setLens={setLens}
+              showLinks={showLinks}
+              setShowLinks={setShowLinks}
+              projection={projection}
+              setProjection={setProjection}
+              lenses={lenses}
+            />
+            <Legend lens={lens} tree={tree} live={live} />
+          </div>
+        )}
+        {scene && (
+          <MapControls onZoom={(f) => mapRef.current?.zoomBy(f)} onOverview={() => mapRef.current?.overview()}>
+            {!inSheet && commentControl}
+          </MapControls>
+        )}
+      </div>
       {commenting && !placed && (
         <div className="comment-banner" role="status">
           {mobile ? 'Tap what it’s about, then tap again to comment' : 'Click what it’s about, or drag across words'} · <button type="button" className="link-btn" onClick={() => setCommenting(false)}>{mobile ? 'Done' : 'Esc to stop'}</button>
