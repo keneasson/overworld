@@ -191,6 +191,16 @@ test('LIFE-03 an open pull request that closes an issue puts it in progress', ()
   assert.equal(lifecycleOf(it(['status:ready']), { ...strict, inProgress }).status, 'in_progress', 'the pull request beats the label');
 });
 
+test('ANSWER-10 an answered question no longer holds its item back; one still unanswered does', () => {
+  const it = lifecycleIssue;
+  const answered = '## Why\nBecause.\n\n## Open questions\n\n- Opus alone, or Haiku first?\nAnswer: Haiku first, then embeddings.\n';
+  assert.equal(openQuestions(answered), '');
+  assert.equal(lifecycleOf(it(['status:ready'], { body: answered }), strict).status, 'ready');
+  const both = answered.replace('\n\n- Opus', '\n\n- Which provider?\n- Opus');
+  assert.notEqual(openQuestions(both), '', 'one unanswered question still needs a decision');
+  assert.equal(lifecycleOf(it(['status:ready'], { body: both }), strict).status, 'needs_decision');
+});
+
 test('LIFE-04 open questions put an issue in Needs decision, whatever its label', () => {
   const it = lifecycleIssue;
   const asking = '## Why\nBecause.\n\n## Open questions\n\n- Fargate or Cloudflare?\n';

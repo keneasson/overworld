@@ -2165,6 +2165,11 @@ button.danger.armed {
   text-decoration: underline wavy #d97706 1px;
   text-underline-offset: 3px;
 }
+/* An answer stands out: its "Answer:" in green text (#68 ANSWER-10). */
+.issue-doc-text .answer-mark {
+  color: #1e8e3e; /* the New chip's green, as text: an answer stands out (#68 ANSWER-10) */
+  font-weight: 600;
+}
 /* An open question's Answer control, directly under it in the text (#68 ANSWER-01). */
 .issue-doc-text .answer-control {
   margin: -0.3em 0 0.55em;

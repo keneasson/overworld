@@ -15,9 +15,10 @@
 // A new item in an open refinement (NEW-03) needs improvement, and is never work, until a person adopts it.
 // When #32 lands, only this file changes.
 
-import { editableOf, hasOpenQuestions, issueOf, itemKeyOf, notWorkedOut, parseBehaviours, parseIssue, sectionText } from '../shared/issue-shape.js';
+import { editableOf, issueOf, itemKeyOf, notWorkedOut, parseBehaviours, parseIssue, sectionText } from '../shared/issue-shape.js';
 import { doneOf, proofOf, storeAliases } from '../shared/proof.js';
 import { settledIds } from '../shared/settled.js';
+import { openQuestions } from './engine/lifecycle.mjs';
 
 const NOT_WORK = new Set(['project', 'area', 'epic']);
 const NOT_ITEMS = new Set(['project', 'area', 'behavior']); // places and spec rows: what an issue holds without being a parent
@@ -61,8 +62,8 @@ export const isFinished = (node) => FINISHED.has(node.status);
 // A settled item (a person pressed Build it, and everything under it) is work whatever its state or questions: its adopted words are built.
 export const isWork = (node, settled = false) => !NOT_WORK.has(node.kind) && !node.refinement && (settled ? !isFinished(node) : node.status === 'ready' && !questionsOf(node));
 
-/** Whether the item has open questions still listed: undecided, whatever its label says (#14 HANDOFF-12). */
-const questionsOf = (node) => hasOpenQuestions(sectionText(parseIssue(editableOf(node).markdown), 'Open questions'));
+/** Whether the item has unanswered questions still listed: undecided, whatever its label says (#14 HANDOFF-12, #68 ANSWER-10). */
+const questionsOf = (node) => Boolean(openQuestions(editableOf(node).markdown));
 
 /** Are this item's behaviours adopted: ready, or past it on the way to done? A test skeleton is written only for those (#23 SKETCH-01). */
 export const isAdopted = (node) => ['ready', 'in_progress', 'review', 'blocked', 'done'].includes(node.status) && !NOT_WORK.has(node.kind) && !node.refinement;
