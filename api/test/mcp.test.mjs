@@ -644,6 +644,24 @@ test('CONN-03 QUEUE-01 the standup is a Daily Scrum of pointers: short however m
   assert.equal(opened.addressed_to_you.length, 12);
 });
 
+test('QUEUE-05 one order says what to do next: what a person marked to come first leads, otherwise the oldest, and the first step is the queue\'s first entry', async () => {
+  const { a, rest, pid, clock, item } = await answered();
+  clock.now += 60_000;
+  await annotate(rest, pid, { itemKey: 'issue-10', anchor: { on: 'item' }, text: '@Claude a newer comment.' });
+  const prioritise = async (n, priority) => rest('PATCH', `/api/projects/${pid}/nodes/${(await item(n)).id}`, { priority });
+  await prioritise(10, '');
+  await prioritise(11, '');
+  const first = async () => {
+    const r = await a.use('standup');
+    const { queue } = await a.use('inbox');
+    return [r.queue[0].item, queue[0].item, r.first_step.match(/inbox\(item: "([^"]+)"\)/)?.[1]];
+  };
+  assert.deepEqual(await first(), ['issue-11', 'issue-11', 'issue-11'], 'no priorities: the oldest leads everywhere');
+  await prioritise(11, 'P2');
+  await prioritise(10, 'P0');
+  assert.deepEqual(await first(), ['issue-10', 'issue-10', 'issue-10'], 'the newer comment on a P0 item leads the older answer on a P2 item, everywhere');
+});
+
 test('CONN-04 the first standup on a machine onboards; the next one stays short', async () => {
   const { agent } = await setup();
   const a = await agent('Builder');

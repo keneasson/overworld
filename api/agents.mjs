@@ -5,7 +5,7 @@
 import { stateWords } from './prompts.mjs';
 import { createHash, randomBytes } from 'node:crypto';
 import { ValidationError, newId } from '../shared/schema.js';
-import { nextWork, behavioursOf, blockersOf, brokenOf, isFinished, isWork, keyOf, ownedByChildren } from './work.mjs';
+import { inOrder, nextWork, behavioursOf, blockersOf, brokenOf, isFinished, isWork, keyOf, ownedByChildren } from './work.mjs';
 import { awaitsApplying, promptOf, questionsOnMap } from './answers.mjs';
 import { openQuestions } from './engine/lifecycle.mjs';
 import { editPrompt, notePrompt } from './notes.mjs';
@@ -242,7 +242,7 @@ export function createAgents({ model, clock = Date.now, callsPerMinute = CALLS_P
       const waiting = r.behaviours.filter((id) => have.has(id) && !taken.has(id) && !live.has(id));
       if (waiting.length) out.push({ ...r, title: node.title, waiting, stale: clock() - Date.parse(r.at) > BUILD_STALE_MS });
     }
-    return out.sort((a, b) => a.at.localeCompare(b.at));
+    return inOrder(out.map((r) => ({ r, item: r.itemKey, at: r.at })), nodes).map(({ r }) => r);
   }
 
   /**
@@ -544,9 +544,10 @@ export function createAgents({ model, clock = Date.now, callsPerMinute = CALLS_P
     const names = new Map((await model.agents.list(projectId)).map((a) => [a.id, `${a.name} (${a.id})`]));
     const title = (key) => nodes.find((n) => keyOf(n) === key)?.title ?? key;
     const hold = CLAIM_MINUTES.default * 60_000;
-    const out = rows.map((r) => {
+    const out = inOrder(rows.map((r) => ({ r, item: r.itemKey, at: r.at })), nodes).map(({ r }) => {
       const taken = r.deliveredTo && now - Date.parse(r.deliveredAt) <= hold;
       return {
+        id: r.id,
         kind: r.kind ?? 'comment',
         item: r.itemKey,
         title: title(r.itemKey),
@@ -725,7 +726,15 @@ export function createAgents({ model, clock = Date.now, callsPerMinute = CALLS_P
         remembered: (await model.facts.list(projectId)).slice(-10).map((f) => ({ fact: short(f.text, 200), by: f.by?.name, at: f.at.slice(0, 10) })),
       };
     }
-    report.first_step = firstStep({ mode, git, ranOut, notes, answered: answered.map(({ c, prompt }) => ({ item: c.itemKey, title: title(c.itemKey), prompt })), holding, builds, work, toVerify, refinements: refinements.filter((r) => r.items), title });
+    // One order for what to do next (QUEUE-05): the queue's entries this agent can take, then build requests, then ready
+    // work, sorted by the same function as the queue and next_work(), so the first step is always the first of them.
+    const yours = new Set([...notes.map((n) => (n.note ?? n.edit).id), ...toApply.map((a) => `${a.question.itemKey}#${a.question.id}`)]);
+    const next = inOrder([
+      ...queue.filter((q) => q.kind === 'adoption' || yours.has(q.id) || yours.has(`${q.item}#${q.question_id}`)).map((q) => ({ source: 'queue', item: q.item, at: q.at, q })),
+      ...builds.map((b) => ({ source: 'build', item: b.item, at: b.at, b })),
+      ...work.map((w) => ({ source: 'ready', ...w, w })),
+    ], data.nodes);
+    report.first_step = firstStep({ mode, git, ranOut, next, answered: resolvedNow.map((c) => ({ item: c.itemKey, title: title(c.itemKey) })), holding, toVerify, refinements: refinements.filter((r) => r.items), title });
 
     await model.agents.put(projectId, { ...self, lastStandup: { at: iso(now), items: held, openQuestions: asked.filter((c) => !settled(c)).map((c) => c.id) } });
     return report;
@@ -772,22 +781,28 @@ function gitOf(local) {
 }
 
 /** One suggestion: unfinished local work first, then catching up, then answers to apply or read, then held work, then the next work. */
-function firstStep({ mode, git, ranOut, notes = [], answered, holding, builds = [], work, toVerify = [], refinements, title }) {
-  const apply = answered.filter((a) => a.prompt);
+function firstStep({ mode, git, ranOut, next = [], answered, holding, toVerify = [], refinements, title }) {
   const local = git && (git.uncommitted?.length || git.unpushed?.length || git.ahead);
   if (local && ranOut.length && !holding.length) return `You have local work on ${git.branch ?? 'this branch'} and your claim on ${ranOut.map((c) => c.behaviour).join(', ')} ran out: claim it again, or hand it off, before you carry on.`;
   if (git?.behind) return `Pull first: ${git.behind} commit${git.behind === 1 ? '' : 's'} on GitHub you don't have yet.`;
-  const comments = notes.filter((n) => n.note);
-  const edits = notes.filter((n) => n.edit);
-  if (comments.length) return `Act on what ${comments[0].note.author} addressed to you on ${title(comments[0].note.itemKey)}: inbox(item: "${comments[0].note.itemKey}") opens it with its prompt${notes.length > 1 ? `; then the other ${notes.length - 1} in the queue` : ''}.`;
-  if (edits.length) return `Answer ${edits[0].edit.author}'s change to ${title(edits[0].edit.itemKey)} in their refinement: inbox(item: "${edits[0].edit.itemKey}") opens it with its prompt${edits.length > 1 ? `; then the other ${edits.length - 1}` : ''}.`;
-  if (apply.length) return `Apply the answer to your question on ${apply[0].title}: inbox(item: "${apply[0].item}") opens it with its prompt${apply.length > 1 ? `; then the other ${apply.length - 1}` : ''}.`;
+  const [top] = next;
+  if (top?.source === 'queue') {
+    const { q } = top;
+    const rest = next.filter((e) => e.source === 'queue').length - 1;
+    const then = rest ? `; then the other ${rest} in the queue` : '';
+    const open = `inbox(item: "${q.item}") opens it with its prompt${then}.`;
+    const who = q.by ?? 'A person';
+    if (q.kind === 'edit') return `Answer ${who}'s change to ${title(q.item)} in their refinement: ${open}`;
+    if (q.kind === 'answer') return `Apply the answer to your question on ${title(q.item)}: ${open}`;
+    if (q.kind === 'adoption') return `${who} adopted a change to ${title(q.item)}: context(item: "${q.item}") reads it${then}.`;
+    return `Act on what ${who} addressed to you on ${title(q.item)}: ${open}`;
+  }
   if (local) return `Finish what's local on ${git.branch ?? 'this branch'}: ${git.uncommitted?.length ? 'commit, then ' : ''}push.`;
   if (answered.length) return `Read the answer${answered.length === 1 ? '' : 's'} on ${[...new Set(answered.map((a) => a.title))].join(', ')}.`;
   if (holding.length) return `Carry on with ${holding[0].title} (${holding[0].behaviours.join(', ')}); your claim holds until ${holding[0].until}.`;
   if (refinements.length) return `Finish your refinement over ${refinements[0].place}.`;
-  if (builds.length) return `${builds[0].requested_by} asked for ${builds[0].title} to be built: claim(behaviours: [${builds[0].behaviours.map((id) => `"${id}"`).join(', ')}]), then build it from its prompt in next_work().`;
-  if (work.length) return `Claim the next work: ${work[0].title} (${work[0].behaviours.map((b) => b.id).join(', ')}).`;
+  if (top?.source === 'build') return `${top.b.requested_by} asked for ${top.b.title} to be built: claim(behaviours: [${top.b.behaviours.map((id) => `"${id}"`).join(', ')}]), then build it from its prompt in next_work().`;
+  if (top?.source === 'ready') return `Claim the next work: ${top.w.title} (${top.w.behaviours.map((b) => b.id).join(', ')}).`;
   if (toVerify.length) return `Nothing is ready to build. ${toVerify[0].title} has a test for every behaviour: verify it does what it says, and record what you saw on the issue; a person's yes closes it (STATE-12).`;
   return mode === 'onboarding' ? 'Nothing is ready to build yet: zoom() around the map, and ask() where things are unclear.' : 'Nothing is ready and unclaimed: ask() or refine() where the map is unclear.';
 }

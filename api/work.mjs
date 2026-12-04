@@ -156,7 +156,21 @@ export function nextWork(nodes, live, { tested = [], report = null } = {}) {
     if (by.length) blocked.push({ item: entry.item, title: entry.title, by });
     else work.push({ ...entry, order: node.order ?? 0, bug: node.kind === 'bug' });
   }
-  // Something broken comes first: behaviours whose proof failed, then bugs, before any new feature (REPORT-07).
-  work.sort((a, b) => Number(Boolean(b.broken)) - Number(Boolean(a.broken)) || Number(Boolean(b.bug)) - Number(Boolean(a.bug)) || (PRIORITY[a.priority] ?? 9) - (PRIORITY[b.priority] ?? 9) || a.order - b.order || a.item.localeCompare(b.item));
-  return { work: work.map(({ order, bug, ...w }) => w), blocked, toVerify };
+  return { work: inOrder(work).map(({ order, bug, ...w }) => w), blocked, toVerify };
+}
+
+const SOURCE = { queue: 0, build: 1, ready: 2 };
+
+/**
+ * The one order of what to do next (#768 QUEUE-05): what people left in the queue, then what they asked to be built, then
+ * ready work. Within each, what was marked to come first leads (something broken, then a bug (REPORT-07), then the item's
+ * priority, P0 before P3), and otherwise the oldest. The queue, build requests, next_work(), claim() and the standup's
+ * first step all sort with this, so they agree by construction. Each entry is { item, at?, source?, priority?, broken?,
+ * bug?, order? }; an entry without a priority takes its item's, from `nodes`.
+ */
+export function inOrder(entries, nodes = []) {
+  const byKey = new Map(nodes.map((n) => [keyOf(n), n]));
+  const rank = (e) => PRIORITY[e.priority || byKey.get(e.item)?.priority] ?? 9;
+  return [...entries].sort((a, b) => (SOURCE[a.source] ?? 9) - (SOURCE[b.source] ?? 9) || Number(Boolean(b.broken)) - Number(Boolean(a.broken)) || Number(Boolean(b.bug)) - Number(Boolean(a.bug))
+    || rank(a) - rank(b) || String(a.at ?? '').localeCompare(String(b.at ?? '')) || (a.order ?? 0) - (b.order ?? 0) || String(a.item).localeCompare(String(b.item)));
 }
