@@ -2162,7 +2162,7 @@ button.danger.armed {
   text-decoration: underline wavy #d97706 1px;
   text-underline-offset: 3px;
 }
-/* An answer stands out: a green check before its "Answer:" (#68 ANSWER-10). */
+/* An answer stands out: its "Answer:" in green text (#68 ANSWER-10). */
 .issue-doc-text .answer-mark {
   color: #1e8e3e; /* the New chip's green, as text: an answer stands out (#68 ANSWER-10) */
   font-weight: 600;
