@@ -15,6 +15,7 @@ import { eventsFromWebhook, githubKey, signedByGitHub } from './stores/github/in
 import { answerPrompt, awaitsApplying, questionsOfNode, questionsOnMap, settleAnswers } from './answers.mjs';
 import { annotationOf, cleanAnchor, isDismissed, mentionsOf, notesByItem, whereOf } from '../shared/annotations.js';
 import { questionId, questionsIn, withAnswer, withQuestion } from '../shared/questions.js';
+import { isUnseen } from '../shared/unseen.js';
 import { addresseesOf } from './notes.mjs';
 import { byAgent, turnOf } from '../shared/turns.js';
 import { settledAbove, settledMessage } from '../shared/settled.js';
@@ -730,7 +731,7 @@ export function createApi({ model, accessKey = '', fetchImpl = fetch, log = cons
           author: writer,
           readBy: [writer],
           createdAt: now,
-          delivery: { state: 'waiting', for: 'any agent', at: now },
+          delivery: { state: 'waiting', for: 'any agent', at: now, since: now },
         };
         await model.comments.put(pid, comment);
         await model.queue.add(pid, { id: comment.id, kind: 'comment', itemKey: comment.itemKey, at: new Date(clock()).toISOString(), by: writer });
@@ -918,6 +919,8 @@ export function createApi({ model, accessKey = '', fetchImpl = fetch, log = cons
           here[waits] += 1;
           const since = (waits === 'asked' ? q.asked?.at : q.answered?.at) ?? byKey.get(q.itemKey).updatedAt;
           if (since && (!here.since || since < here.since)) here.since = since;
+          // An answer nobody has picked up a few minutes on shows in red on its card (#768 QUEUE-03).
+          if (waits === 'answered' && !q.refinement && isUnseen(q.answered?.at, clock())) here.unseen = (here.unseen ?? 0) + 1;
         }
         return { open: notesByItem(await model.comments.list(pid)), questions };
       },
@@ -983,7 +986,7 @@ export function createApi({ model, accessKey = '', fetchImpl = fetch, log = cons
         if (agent) {
           const one = to.find((t) => t.agentId);
           await model.queue.add(pid, { id: root?.id ?? comment.id, kind: 'comment', itemKey, at, by: comment.author, ...(one ? { agentId: one.agentId } : {}) });
-          const delivery = { state: 'waiting', for: one?.name ?? 'any agent', at };
+          const delivery = { state: 'waiting', for: one?.name ?? 'any agent', at, since: at };
           if (root) thread = { ...thread, delivery };
           else comment.delivery = delivery;
         } else if (fromAgent && root?.delivery && root.delivery.state !== 'replied') {

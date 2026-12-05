@@ -14,6 +14,7 @@ import { isMarked, readable, toBeDeleted } from '../shared/forget.js';
 import { buildPrompt } from './prompts.mjs';
 import { settledAbove } from '../shared/settled.js';
 import { isDismissed } from '../shared/annotations.js';
+import { isUnseen, UNSEEN_REASON } from '../shared/unseen.js';
 
 
 const CALLS_PER_MINUTE = 120;
@@ -430,7 +431,8 @@ export function createAgents({ model, clock = Date.now, callsPerMinute = CALLS_P
     return (await questionsOnMap(model, projectId, nodes)).filter((q) => awaitsApplying(q, byKey.get(q.itemKey)) && !open.has(q.refinement)).map((q) => {
       const asker = agentIds.has(q.asked?.agentId) ? q.asked.agentId : null;
       const heldUntil = asker ? Date.parse(q.handedAt ?? q.answered?.at ?? byKey.get(q.itemKey).updatedAt) + hold : 0;
-      return { question: q, asker, forAnyone: clock() > heldUntil, prompt: () => promptOf({ nodes, question: q }) };
+      // Still waiting a few minutes after it was answered, it is everyone's: nobody has picked it up (#768 QUEUE-03).
+      return { question: q, asker, forAnyone: clock() > heldUntil || isUnseen(q.answered?.at, clock()), prompt: () => promptOf({ nodes, question: q }) };
     });
   }
 
@@ -474,7 +476,9 @@ export function createAgents({ model, clock = Date.now, callsPerMinute = CALLS_P
     const rows = (await model.queue.list(projectId)).filter((r) => r.kind !== 'answer' && r.kind !== 'adoption' && (!itemKey || r.itemKey === itemKey));
     if (!rows.length) return [];
     const now = clock();
-    const free = (r) => !r.deliveredTo || now - Date.parse(r.deliveredAt) > CLAIM_MINUTES.default * 60_000;
+    // Handed to one agent, it is theirs for a claim's length; but still unanswered a few minutes after it was left, anyone
+    // who connects gets it too, so nothing waits on an agent that isn't coming back (#768 QUEUE-03).
+    const free = (r) => !r.deliveredTo || now - Date.parse(r.deliveredAt) > CLAIM_MINUTES.default * 60_000 || isUnseen(r.at, now);
     const mine = rows.filter((r) => (!r.agentId || r.agentId === agent.id) && (free(r) || r.deliveredTo === agent.id));
     const handing = mine.filter(free);
     if (fresh && !handing.length) return [];
@@ -556,6 +560,7 @@ export function createAgents({ model, clock = Date.now, callsPerMinute = CALLS_P
         ...(r.question ? { question_id: r.question } : {}),
         ...(r.behaviours?.length ? { behaviours: r.behaviours } : {}),
         state: taken ? 'taken' : 'waiting',
+        ...(isUnseen(r.at, now) ? { unseen: UNSEEN_REASON } : {}),
         ...(taken ? { taken_by: names.get(r.deliveredTo) ?? r.deliveredTo, until: iso(Date.parse(r.deliveredAt) + hold) } : {}),
       };
     });
@@ -649,7 +654,8 @@ export function createAgents({ model, clock = Date.now, callsPerMinute = CALLS_P
 
     // Answered and waiting to be applied: addressed to the agent that asked, with the prompt, until it is (ANSWER-03).
     // It is handed over again each standup, so it stays this agent's for a claim's length after it last came back.
-    const toApply = (await answersToApply(projectId, { nodes: data.nodes, changesets })).filter((a) => a.asker === agent.id);
+    // Its asker's first, and anyone's once nobody has picked it up (QUEUE-03): an answer never waits on one absent agent.
+    const toApply = (await answersToApply(projectId, { nodes: data.nodes, changesets })).filter((a) => a.asker === agent.id || a.forAnyone);
     for (const a of toApply) await model.questions.put(projectId, { ...metas.find((m) => m.itemKey === a.question.itemKey && m.id === a.question.id), handedAt: iso(now) });
     // Settled: open at the last standup, or asked since, and settled now. Each is reported once.
     const resolvedNow = last ? asked.filter((q) => settled(q) && ((last.openQuestions ?? []).includes(q.id) || q.asked.at > last.at)) : [];
@@ -710,7 +716,7 @@ export function createAgents({ model, clock = Date.now, callsPerMinute = CALLS_P
         ...(work.length ? { ready: { item: work[0].item, title: named(work[0].item), behaviours: work[0].behaviours.map((b) => b.id) } } : {}),
       },
       ...(blockers.length ? { blockers } : {}),
-      ...(queue.length ? { queue: queue.slice(0, 5).map((q) => ({ kind: q.kind, item: q.item, title: short(q.title, 80), ...(q.by ? { by: q.by } : {}), ...(q.question_id ? { question_id: q.question_id } : {}), state: q.state, ...(q.taken_by ? { taken_by: q.taken_by } : {}) })), ...(queue.length > 5 ? { more_in_queue: queue.length - 5 } : {}) } : {}),
+      ...(queue.length ? { queue: queue.slice(0, 5).map((q) => ({ kind: q.kind, item: q.item, title: short(q.title, 80), ...(q.by ? { by: q.by } : {}), ...(q.question_id ? { question_id: q.question_id } : {}), state: q.state, ...(q.taken_by ? { taken_by: q.taken_by } : {}), ...(q.unseen ? { nobody_picked_up: true } : {}) })), ...(queue.length > 5 ? { more_in_queue: queue.length - 5 } : {}) } : {}),
       outstanding: Object.fromEntries(Object.entries({
         queue: queue.length, build_requests: builds.length, ready: work.length, to_verify: toVerify.length, your_open_refinements: refinements.filter((r) => r.items).length, not_saved: unsaved.length,
       }).filter(([, n]) => n)),
@@ -792,6 +798,8 @@ function firstStep({ mode, git, ranOut, next = [], answered, holding, toVerify =
     const then = rest ? `; then the other ${rest} in the queue` : '';
     const open = `inbox(item: "${q.item}") opens it with its prompt${then}.`;
     const who = q.by ?? 'A person';
+    // Waiting a few minutes with nobody on it, it is every agent's first step, whoever it was left for (QUEUE-03).
+    if (q.unseen) return `Nobody has picked up what ${who} left on ${title(q.item)} (${q.kind === 'answer' ? 'an answer to apply' : q.kind === 'edit' ? 'a change to answer' : 'a comment to act on'}), so it's yours now: ${open}`;
     if (q.kind === 'edit') return `Answer ${who}'s change to ${title(q.item)} in their refinement: ${open}`;
     if (q.kind === 'answer') return `Apply the answer to your question on ${title(q.item)}: ${open}`;
     if (q.kind === 'adoption') return `${who} adopted a change to ${title(q.item)}: context(item: "${q.item}") reads it${then}.`;

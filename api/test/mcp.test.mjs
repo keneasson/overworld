@@ -1220,3 +1220,23 @@ test('QUEUE-01 everything people leave for agents is one queue, oldest first, ea
   await b.use('reply', { annotation: comment.id, item: 'issue-11', text: 'Rewrote the Why.' });
   assert.deepEqual((await b.use('inbox')).queue.map((q) => q.kind), ['answer', 'edit']);
 });
+
+test('QUEUE-03 what nobody has picked up a few minutes on goes to every agent that connects, heads its standup, and shows in red with the reason', async () => {
+  const { a, agent, rest, pid, clock, question } = await answered();
+  const b = await agent('Reviewer');
+  assert.ok(!(await b.use('standup')).queue?.some((q) => q.nobody_picked_up), 'just answered: it waits for the agent that asked');
+  assert.ok(!(await rest('GET', `/api/projects/${pid}/notes`)).questions['issue-11'].unseen);
+  // A comment to Claude, handed to the first agent to call, which then goes quiet.
+  const { comment } = await rest('POST', `/api/projects/${pid}/comments`, { itemKey: 'issue-10', anchor: { on: 'item' }, text: '@Claude is the zoom too fast?', author: 'Ken' });
+  assert.deepEqual((await a.use('inbox')).addressed_to_you_now.map((x) => x.annotation), [comment.id]);
+  assert.ok(!(await b.use('inbox')).addressed_to_you_now?.length, 'it is the first agent\'s for now');
+
+  clock.now += 6 * 60_000; // nobody has picked either up
+  const r = await b.use('standup');
+  assert.match(r.first_step, /^Nobody has picked up what Ken left on #11 Claims \(an answer to apply\), so it's yours now: inbox\(item: "issue-11"\)/);
+  assert.ok(r.queue.find((q) => q.question_id === question).nobody_picked_up);
+  assert.deepEqual((await b.use('inbox', { item: 'issue-11' })).answers_to_apply.map((x) => x.question_id), [question], 'the other agent can take it');
+  assert.equal((await rest('GET', `/api/projects/${pid}/notes`)).questions['issue-11'].unseen, 1, 'its card says so, in red');
+  assert.ok(r.queue.find((q) => q.item === 'issue-10').nobody_picked_up, 'the comment too');
+  assert.deepEqual((await b.use('inbox')).addressed_to_you_now?.map((x) => x.annotation), [comment.id], 'and the other agent gets it');
+});
