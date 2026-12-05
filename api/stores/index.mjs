@@ -13,6 +13,7 @@
 //   mention(ref)       -> string     how another item's text refers to it
 //   wanted(node)       -> version    what the store should hold for a node, state included (SYNC-08)
 //   asRead(node)       -> version    what the store held when the map last read the node
+//   written(node, v)   -> node       optional: the node as the store holds it right after `v` was written (SYNC-06)
 //   same(a, b)         -> boolean    two versions read the same in the store
 //   read(ref)          -> item       the item as the store holds it now (opaque)
 //   version(item)      -> version

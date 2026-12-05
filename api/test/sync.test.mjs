@@ -16,6 +16,7 @@ import { createStores } from '../stores/index.mjs';
 import { PermanentError, TransientError } from '../stores/errors.mjs';
 import { fakeShop } from './fake-github.mjs';
 import { memoryStore } from './memory-store.mjs';
+import { itemKeyOf } from '../../shared/issue-shape.js';
 
 const SECRET = 'webhook-secret';
 const REPO = 'octo/shop';
@@ -468,6 +469,27 @@ const behaviours = [
       assert.ok(!a.guarded && !b.guarded, 'the guard against duplicates is gone');
       assert.equal(h.app.writes().filter((w) => w === 'create').length, 2);
       if (h.github) assert.deepEqual(a.labels, ['status:draft', 'epic'], 'on GitHub, the state and the epic are labels');
+    },
+  ],
+  [
+    'SYNC-06 what Overworld wrote itself is never a conflict: an item made here and saved can be edited and saved again',
+    { strict: true },
+    async (h) => {
+      await h.model.nodes.put(h.pid, [
+        { id: 'refunds', parentId: 'root', kind: 'task', title: 'Refund to the saved card', body: 'Kind: Task · Place: checkout\n\n## Why\n\nFastest.', status: 'idea', tags: [], sync: 'unsaved' },
+      ]);
+      await h.save();
+      assert.equal((await h.sync.drain(h.pid)).status, 'synced');
+      const made = (await h.call('GET', `/api/projects/${h.pid}`)).body.nodes.find((n) => n.id === 'refunds');
+      const cs = (await h.call('POST', `/api/projects/${h.pid}/changesets`, {})).body.changeset;
+      await h.call('PUT', `/api/projects/${h.pid}/changesets/${cs.id}/items`, { key: itemKeyOf(made), title: 'Refund to the saved card', markdown: 'Kind: Task · Place: checkout\n\n## Why\n\nFastest, and no new details.' });
+      const acc = await h.call('POST', `/api/projects/${h.pid}/changesets/${cs.id}/accept`);
+      assert.equal(acc.status, 200, JSON.stringify(acc.body));
+      await h.save();
+      await h.sync.drain(h.pid);
+      const after = (await h.call('GET', `/api/projects/${h.pid}`)).body.nodes.find((n) => n.id === 'refunds');
+      assert.equal(after.sync, undefined, `in line with the store, not ${JSON.stringify(after.conflict ?? after.syncError ?? after.sync)}`);
+      assert.match(h.storedTitled('Refund to the saved card')[0].markdown, /no new details/, 'the second edit reached the store');
     },
   ],
   [

@@ -28,7 +28,7 @@
 
 import { forgetDue } from '../shared/forget.js';
 import { randomUUID } from 'node:crypto';
-import { editableOf, itemKeyOf, unnumbered } from '../shared/issue-shape.js';
+import { editableOf, itemKeyOf, splitNote, unnumbered } from '../shared/issue-shape.js';
 import { PermanentError } from './stores/errors.mjs';
 import { applyTo, same } from './edits.mjs';
 import { numberNew } from './numbering.mjs';
@@ -51,6 +51,17 @@ class OverBudget extends Error {
 }
 
 const inLine = (node) => Object.fromEntries(Object.entries(node).filter(([k]) => !SYNC_FIELDS.includes(k)));
+
+/**
+ * A node as its store holds it right after Overworld wrote `want`: the state the store keeps (labels on GitHub) and the text
+ * as written, references to new items included. Its next edit then starts from what the store holds, so what Overworld wrote
+ * itself is never a conflict (SYNC-06).
+ */
+function asStored(store, node, want) {
+  const n = store.written ? store.written(node, want) : node;
+  const { markdown, note } = splitNote(n.body ?? '');
+  return markdown === want.markdown ? n : { ...n, body: `${want.markdown}${note}` };
+}
 /** A job's key: the item's key on the map, or new-<node id> for one made here, on its way into the store. */
 const jobKeyOf = (store, node) => (store.refOf(node) ? itemKeyOf(node) : `new-${node.id}`);
 
@@ -213,7 +224,7 @@ export function createSync({ model, stores, schedule = async () => {}, log = con
     let next = null;
     if (node && result.outcome === 'written') {
       const current = !node.sync || (node.sync === 'saving' && node.savedAt === job.savedAt);
-      next = current ? inLine(placed) : { ...placed, base: result.want };
+      next = current ? asStored(store, inLine(placed), result.want) : { ...placed, base: result.want };
     } else if (node && result.outcome === 'conflict') {
       next = { ...store.onMap(inLine(node), result.item), updatedAt: iso(), sync: 'conflict', conflict: { ours: store.wanted(node), theirs: result.theirs } };
     } else if (node && result.outcome === 'failed') {

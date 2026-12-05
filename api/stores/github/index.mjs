@@ -8,7 +8,7 @@ import { fromRest, importGitHub } from '../../github.mjs';
 import { closedByOpenPrs } from '../../engine/lifecycle.mjs';
 import { issueFields, issueNodeId } from '../../engine/project.mjs';
 import { TransientError } from '../errors.mjs';
-import { labelsForNew, patchFor, priorityAsRead, priorityOf, sameVersion, stateAsRead, stateOf, versionOnGitHub } from './state.mjs';
+import { asWritten, labelsForNew, patchFor, priorityAsRead, priorityOf, sameVersion, stateAsRead, stateOf, versionOnGitHub } from './state.mjs';
 
 const PLACEMENT_TAGS = new Set(['placed-by-words', 'unplaced']);
 /** The repository_dispatch event a build request sends, which .github/workflows/build.yml listens for. */
@@ -50,6 +50,7 @@ export function githubStore({ repo, strict = true, app = null, fetchImpl = fetch
     wanted: (node) => ({ ...editableOf(node), priority: priorityOf(node), state: stateOf(node, { strict }) }),
     asRead: (node) => ({ ...editableOf(node), priority: priorityAsRead(node), state: stateAsRead(node, { strict }) }),
     same: sameVersion,
+    written: asWritten,
     read: (ref) => client().getIssue(repo, Number(ref)),
     version: (item) => versionOnGitHub(item, { strict }),
     async create(version, { guard, epic }) {
