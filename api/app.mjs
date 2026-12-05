@@ -552,6 +552,30 @@ export function createApi({ model, accessKey = '', fetchImpl = fetch, log = cons
       },
     ],
 
+    // Everything an open page shows, in one request (#13 LIVE-19): when the map moves, a page catches up with one call, not
+    // one per part, so a few open pages never crowd the server. Each part answers as its own route would, with the same
+    // rights; `parts` picks some, and `item` adds that item's comments.
+    [
+      'GET',
+      /^\/api\/projects\/([\w-]+)\/catch-up$/,
+      async ({ params: [pid], headers, query }) => {
+        const all = { project: '', claims: '/claims', changesets: '/changesets', notes: '/notes', builds: '/builds' };
+        const want = query.parts ? String(query.parts).split(',').filter((p) => p in all || p === 'comments') : [...Object.keys(all), 'comments'];
+        const item = /^(issue-\d+|node-[\w-]+)$/.test(String(query.item ?? '')) ? query.item : null;
+        const out = {};
+        await Promise.all(
+          want
+            .filter((part) => part !== 'comments' || item)
+            .map(async (part) => {
+              const path = `/api/projects/${pid}${part === 'comments' ? `/comments/${item}` : all[part]}`;
+              const res = await handle({ method: 'GET', path, headers });
+              out[part] = res.status === 200 ? res.body : { error: res.body?.error ?? 'Failed', status: res.status };
+            }),
+        );
+        return out;
+      },
+    ],
+
     // Where the project's pulse is (#13 ADOPT-23): an open page reads it every second or two and reloads when it moves.
     ['GET', /^\/api\/projects\/([\w-]+)\/pulse$/, async ({ params: [pid] }) => ({ pulse: await model.pulse.get(pid) })],
     // Open refinements come carried onto their items as they now are, so a change made since is never hidden from them (#13 ADOPT-17).

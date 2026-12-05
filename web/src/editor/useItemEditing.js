@@ -87,10 +87,11 @@ export function useItemEditing({ projectId, tree, setComments, onAccepted, onAns
   );
 
   // Pick up refinements made since: an agent proposes through MCP while the map is open.
-  const reloadRefinements = useCallback(async () => {
+  // `got` is the list already fetched with the rest of the page (LIVE-19); without it, fetch it.
+  const reloadRefinements = useCallback(async (got) => {
     if (!projectId) return;
     try {
-      const { changesets } = await api.listChangesets(projectId);
+      const { changesets } = got?.changesets ? got : await api.listChangesets(projectId);
       setOthers(changesets.filter((c) => c.status === 'open' && c.id !== mine.current));
     } catch (err) {
       fail(err);
