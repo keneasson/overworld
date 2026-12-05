@@ -317,7 +317,7 @@ test('ADOPT-03 ADOPT-05 ADOPT-06 ADOPT-14 a person reviews a refinement one beha
   assert.doesNotMatch(await spec(), /CL-04/);
 });
 
-test('NEW-05 an agent proposes a new item, and it arrives in the refinement the way a person\'s does', async () => {
+test('SYNC-06 an agent proposes a new item, and it arrives in the refinement the way a person\'s does', async () => {
   const { agent, rest, pid } = await setup();
   const a = await agent('Builder');
   const { refinement } = await a.use('refine', { place: 'issue-15' });

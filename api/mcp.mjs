@@ -341,7 +341,7 @@ export function createMcp({ model, agents, call, log = console }) {
         const held = settledAbove(data.nodes, findIn(data, args.item ?? args.parent));
         if (held) throw new Refused(settledMessage(held));
         if (args.item == null) {
-          // A new item arrives in the refinement the same way a person's does (NEW-05).
+          // A new item arrives in the refinement the same way a person's does (SYNC-06).
           if (args.parent == null) throw new ValidationError('Give the item to change, or a parent and kind for a new one');
           const parent = findIn(await mapOf(pid), args.parent);
           node = (await api('POST', `/api/projects/${pid}/changesets/${cid}/new`, { parentId: parent.id, kind: args.kind, title: args.title, markdown: args.markdown, agent: author(agent) })).node;

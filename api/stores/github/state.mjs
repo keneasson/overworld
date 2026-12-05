@@ -25,6 +25,16 @@ function withPriority(labels, priority) {
   return kept || !priority ? others : [...others, priority];
 }
 
+/**
+ * A node as GitHub holds it right after Overworld wrote `version`: its status and priority labels are the ones written. Its next
+ * edit starts from what GitHub really holds, so Overworld's own write never reads as someone else's change (SYNC-06).
+ */
+export function asWritten(node, version) {
+  const status = version.state?.label ? version.state.label.split(' ') : [];
+  const tags = [...(node.tags ?? []).filter((t) => !STATUS_LABEL.test(t)), ...status];
+  return { ...node, tags: version.priority === undefined ? tags : withPriority(tags, version.priority) };
+}
+
 /** The priority an item on the map should have on GitHub. */
 export const priorityOf = (node) => node.priority ?? '';
 
