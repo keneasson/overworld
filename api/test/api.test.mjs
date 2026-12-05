@@ -189,7 +189,7 @@ async function shopProject() {
   const call = (method, path, body) => api({ method, path, body, headers: { 'x-projectmap-key': 'k' } });
   const { project, nodes } = (await call('POST', '/api/import/github', { repo: 'octo/shop' })).body;
   const node = (n) => nodes.find((x) => x.title.startsWith(`#${n} `));
-  return { shop, model, call, pid: project.id, nodes, node, map: async () => (await call('GET', `/api/projects/${project.id}`)).body.nodes };
+  return { shop, model, api, call, pid: project.id, nodes, node, map: async () => (await call('GET', `/api/projects/${project.id}`)).body.nodes };
 }
 
 test('EDIT-03 edits to several items collect into one changeset, accepted together', async () => {
@@ -726,6 +726,20 @@ test('ADOPT-23 whatever someone sends moves the project on at once, so every ope
   assert.notEqual(proposed, first, 'a proposal moves it');
   assert.equal((await call('POST', `/api/projects/${pid}/changesets/${cs.id}/accept`)).status, 200);
   assert.notEqual(await pulse(), proposed, 'and so does adopting it');
+});
+
+test('LIVE-19 an open page catches up with everything it shows in one request, as each part alone would answer, and only with the same rights', async () => {
+  const { api, call, pid, node } = await shopProject();
+  const cs = (await call('POST', `/api/projects/${pid}/changesets`, { scopeId: node(1).id, author: 'Ana' })).body.changeset;
+  const get = (query, key = 'k') => api({ method: 'GET', path: `/api/projects/${pid}/catch-up`, query, headers: key ? { 'x-projectmap-key': key } : {} });
+  const all = await get({ item: 'issue-4' });
+  assert.equal(all.status, 200);
+  for (const [part, path] of [['project', ''], ['claims', '/claims'], ['changesets', '/changesets'], ['notes', '/notes'], ['builds', '/builds'], ['comments', '/comments/issue-4']])
+    assert.deepEqual(all.body[part], (await call('GET', `/api/projects/${pid}${path}`)).body, `${part} is what its own request gives`);
+  assert.ok(all.body.changesets.changesets.some((c) => c.id === cs.id));
+  const some = await get({ parts: 'notes,changesets' });
+  assert.deepEqual(Object.keys(some.body).sort(), ['changesets', 'notes'], 'only the parts asked for');
+  assert.equal((await get({}, '')).status, 401, 'no key, nothing');
 });
 
 test('ADOPT-08 open questions in a refinement show as badges, and never keep it from adoption', async () => {

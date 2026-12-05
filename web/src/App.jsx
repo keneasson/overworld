@@ -238,9 +238,8 @@ export function App() {
   const [claims, setClaims] = useState([]);
   const [builds, setBuilds] = useState(NO_BUILDS);
   const loadBuilds = useCallback(
-    (pid) =>
-      api
-        .builds(pid)
+    (pid, got) =>
+      (got ? Promise.resolve(got) : api.builds(pid))
         .then((d) => latest.current.projectId === pid && setBuilds({ requests: d.requests ?? [], buildable: d.buildable ?? {}, missing: d.missing ?? {}, notes: d.notes ?? [] }))
         .catch(() => {}),
     [],
@@ -681,19 +680,33 @@ export function App() {
   }, [selectedId, reloadRefinements]);
   useEffect(() => {
     // Proposed, adopted or declined elsewhere: the Review count follows within half a minute (REVIEW-01).
-    const t = setInterval(() => document.visibilityState === 'visible' && (reloadRefinements(), reloadNotes()), 30000);
+    const t = setInterval(() => {
+      if (document.visibilityState !== 'visible' || !projectId) return;
+      const pid = projectId;
+      api
+        .catchUp(pid, { parts: ['changesets', 'notes'] })
+        .then((got) => {
+          if (latest.current.projectId !== pid) return;
+          if (got.changesets?.changesets) reloadRefinements(got.changesets);
+          if (got.notes?.open) notesFrom(pid)(got.notes);
+        })
+        .catch(() => {});
+    }, 30000);
     return () => clearInterval(t);
-  }, [reloadRefinements, reloadNotes]);
+  }, [projectId, reloadRefinements]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => {
     if (!withAgent) return undefined;
     const pid = projectId;
     const t = setInterval(() => {
       if (document.visibilityState !== 'visible') return;
       api
-        .itemComments(pid, selectedKey)
-        .then((d) => latest.current.projectId === pid && setComments((cs) => [...cs.filter((c) => c.itemKey !== selectedKey), ...d.comments]))
+        .catchUp(pid, { item: selectedKey, parts: ['comments', 'changesets'] })
+        .then((got) => {
+          if (latest.current.projectId !== pid) return;
+          if (got.comments?.comments) setComments((cs) => [...cs.filter((c) => c.itemKey !== selectedKey), ...got.comments.comments]);
+          if (got.changesets?.changesets) reloadRefinements(got.changesets);
+        })
         .catch(() => {});
-      reloadRefinements();
     }, 4000);
     return () => clearInterval(t);
   }, [withAgent, selectedKey, projectId, reloadRefinements]);
@@ -702,7 +715,7 @@ export function App() {
   // couple of seconds. The project's pulse is one small read; when it moves, reload what the page shows. The slower polls
   // above stay as a fallback.
   const onPulse = useRef({});
-  onPulse.current = { reloadRefinements, reloadNotes, loadBuilds, selectedKey };
+  onPulse.current = { reloadRefinements, notesFrom, loadBuilds, selectedKey };
   const [presence, setPresence] = useState({ you: null, here: [] });
   const liveConn = useRef(null);
   const liveName = useRef('');
@@ -723,14 +736,17 @@ export function App() {
         const moved = last !== undefined && v !== last;
         last = v;
         if (!moved || latest.current.projectId !== pid) return;
-        const { reloadRefinements, reloadNotes, loadBuilds, selectedKey } = onPulse.current;
-        const project = api.getProject(pid).then((d) => latest.current.projectId === pid && setData((was) => (was && JSON.stringify(was.nodes) === JSON.stringify(d.nodes) ? was : d)));
-        const claims = api.claims(pid).then((d) => latest.current.projectId === pid && setClaims(d.claims ?? []));
-        const thread = selectedKey ? api.itemComments(pid, selectedKey).then((d) => latest.current.projectId === pid && setComments((cs) => [...cs.filter((c) => c.itemKey !== selectedKey), ...d.comments])) : null;
-        reloadRefinements();
-        reloadNotes();
-        loadBuilds(pid);
-        await Promise.allSettled([project, claims, thread]);
+        // One request for all of it (LIVE-19): six at once from every open page crowded the server out.
+        const { reloadRefinements, notesFrom, loadBuilds, selectedKey } = onPulse.current;
+        const got = await api.catchUp(pid, { item: selectedKey });
+        if (latest.current.projectId !== pid) return;
+        const d = got.project;
+        if (d?.nodes) setData((was) => (was && JSON.stringify(was.nodes) === JSON.stringify(d.nodes) ? was : d));
+        if (got.claims?.claims) setClaims(got.claims.claims);
+        if (selectedKey && got.comments?.comments) setComments((cs) => [...cs.filter((c) => c.itemKey !== selectedKey), ...got.comments.comments]);
+        if (got.changesets?.changesets) reloadRefinements(got.changesets);
+        if (got.notes?.open) notesFrom(pid)(got.notes);
+        if (got.builds && !got.builds.error) loadBuilds(pid, got.builds);
       } catch {
         // The next beat tries again; the slower polls cover a longer outage.
       } finally {
