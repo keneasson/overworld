@@ -35,14 +35,28 @@ export function setAccessKey(k) {
   storage.set(KEY, k || null);
 }
 
+// The server turns a request away when too many run at once (LIVE-18). That is a moment's wait, never an error to
+// show: try again a little later, a few times, before giving up.
+export const BUSY_WAITS = [300, 800, 1600, 3200, 6000];
+const pause = (ms) => new Promise((r) => setTimeout(r, ms));
+
 async function request(method, path, body) {
-  const res = await fetch(path, {
-    method,
-    // The CSRF header: a signed-in person's changes must carry it (#52), and a page on another site can't send it.
-    headers: { 'content-type': 'application/json', 'x-projectmap-csrf': '1', ...(accessKey ? { 'x-projectmap-key': accessKey } : {}) },
-    body: body === undefined ? undefined : JSON.stringify(body),
-  });
-  const data = await res.json().catch(() => ({}));
+  const send = () =>
+    fetch(path, {
+      method,
+      // The CSRF header: a signed-in person's changes must carry it (#52), and a page on another site can't send it.
+      headers: { 'content-type': 'application/json', 'x-projectmap-csrf': '1', ...(accessKey ? { 'x-projectmap-key': accessKey } : {}) },
+      body: body === undefined ? undefined : JSON.stringify(body),
+    });
+  let res = await send();
+  let data = await res.json().catch(() => ({}));
+  // Our own 429s (GitHub's limit) carry a reason and stay errors; the platform's busy answer carries none.
+  for (const wait of BUSY_WAITS) {
+    if (res.status !== 429 || data.error) break;
+    await pause(wait * (0.75 + Math.random() / 2));
+    res = await send();
+    data = await res.json().catch(() => ({}));
+  }
   if (res.status === 401) throw new AuthError(data.error ?? 'Access key required', { signIn: data.signIn ?? [] });
   if (res.status === 403 && data.notLetIn) throw new AuthError(data.error, { notLetIn: true });
   if (!res.ok) throw Object.assign(new Error(data.error ?? `Request failed (${res.status})`), { status: res.status, conflicts: data.conflicts, changedBy: data.changedBy });

@@ -285,3 +285,10 @@ test('ADOPT-17 a part changed since it was proposed is shown as a diff that name
   assert.match(html, /class="whose-words"><del class="diff-del">struck<\/del> <!-- -->Ken&#x27;s newer words<!-- --> · <ins class="diff-ins">marked<\/ins> <!-- -->Builder \(a1b2c\)<!-- -->&#x27;s<!-- --> · adopting takes Builder \(a1b2c\)&#x27;s/);
   assert.match(html, /> Adopt<\/button>/, 'Adopt is offered: nothing is refused');
 });
+
+test('QUEUE-03 the red line for an answer nobody picked up offers to connect an agent, and says where that is in the menu', async () => {
+  const html = await panel('q', editing(), { waiting: { unseen: 1 }, onConnectAgent: () => {} });
+  assert.match(html.replace(/<!-- -->/g, ""), /Nobody has picked up your answer here/);
+  assert.match(html, /<button[^>]*>.*Connect an agent<\/button>/s, 'a button opens Connect an agent');
+  assert.match(html, /☰ menu beside search, under Agents/);
+});
