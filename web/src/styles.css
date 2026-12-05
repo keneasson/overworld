@@ -2763,6 +2763,20 @@ button.danger.armed {
   border-radius: 8px;
   font-size: 13px;
 }
+.unseen-bar p {
+  margin: 0;
+}
+.unseen-bar p + p {
+  margin-top: 6px;
+  font-weight: 400;
+  color: var(--text);
+}
+.unseen-bar .link-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-weight: 600;
+}
 .note-mention {
   font-weight: 600;
   color: #b06000;

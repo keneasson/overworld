@@ -89,8 +89,9 @@ Resources:
       Architectures: [arm64]
       MemorySize: 512
       Timeout: 30
-      # Previews are capped so three of them can't take production's capacity.
-      ReservedConcurrentExecutions: !If [IsPreview, 2, 10]
+      # Previews are capped so three of them can't take production's capacity. Production's cap leaves room for every
+      # open page reloading at once when the map changes (LIVE-18): at 10, two tabs and an agent were turned away.
+      ReservedConcurrentExecutions: !If [IsPreview, 2, 50]
       PermissionsBoundary: !If [HasBoundary, !Ref PermissionsBoundary, !Ref AWS::NoValue]
       Environment:
         Variables:
