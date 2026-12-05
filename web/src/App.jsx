@@ -1061,6 +1061,7 @@ export function App() {
                   editing={editing}
                   builds={builds}
                   claims={claims}
+                  waiting={openQuestions[itemKeyOf(selected)] ?? null}
                   proof={{ ...coverage, repo: data.project.githubRepo ?? null }}
                   lit={lit}
                   onDirections={setLit}

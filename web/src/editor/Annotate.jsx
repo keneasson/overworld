@@ -7,6 +7,7 @@ import { initials, isDismissed } from '@shared/annotations.js';
 import { Icon } from '../components/Icon.jsx';
 import { commentHtml } from './comment-text.js';
 import { useLinks } from '../components/links-context.js';
+import { isUnseen, UNSEEN_REASON } from '@shared/unseen.js';
 
 // Who is commenting (#15 NOTE-21): the name saved in this browser, and how to save one. With none saved, the box asks for it
 // before posting, so no comment shows as "Someone". Signed in, the person's own name is used and nobody is asked (#52 AUTH-07).
@@ -148,6 +149,8 @@ function Status({ c }) {
   if (d?.state === 'waiting') lines.push(<p key="d" className="note-status">Sent to {d.for === 'any agent' ? 'Claude' : d.for}. No agent is connected: it is the first thing the next one to call gets.</p>);
   else if (d?.state === 'delivered') lines.push(<p key="d" className="note-status live">With {d.to} since {when(d.at)}. Its reply comes here.</p>);
   else if (d) lines.push(<p key="d" className="note-status done">{d.by} replied.</p>);
+  // Still unanswered a few minutes on: say so in red, with why, rather than let it wait unseen (#768 QUEUE-03).
+  if (d && d.state !== 'replied' && !isDismissed(c) && isUnseen(d.since ?? d.at)) lines.push(<p key="u" className="note-status unseen">Nobody has picked this up: {UNSEEN_REASON}. Every agent that connects now gets it first.</p>);
   return lines;
 }
 

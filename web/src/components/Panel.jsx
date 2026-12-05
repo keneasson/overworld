@@ -2,6 +2,7 @@ import { Fragment, Suspense, lazy, useEffect, useMemo, useRef, useState } from '
 import { Marked } from 'marked';
 import DOMPurify from 'dompurify';
 import { CHILD_KIND, KIND_LABEL, LINK_LABEL, STATUS_LABEL } from '@shared/schema.js';
+import { UNSEEN_REASON } from '@shared/unseen.js';
 import { HEALTH_COLOR, HEALTH_LABEL, pathOf } from '../model/tree.js';
 import { Icon } from './Icon.jsx';
 import { fogReason } from '../map/fog.js';
@@ -903,6 +904,17 @@ function ArchivedBar({ node, busy = false, onReopen, onMarkForDeletion }) {
   );
 }
 
+/** Answers on this item nobody has picked up a few minutes on (#768 QUEUE-03): said in red, with why. */
+function UnseenBar({ waiting }) {
+  const n = waiting?.unseen ?? 0;
+  if (!n) return null;
+  return (
+    <p className="unseen-bar" role="status">
+      Nobody has picked up {n === 1 ? 'your answer' : `${n} answers`} here: {UNSEEN_REASON}. Every agent that connects now gets {n === 1 ? 'it' : 'them'} first.
+    </p>
+  );
+}
+
 function BuildBar({ node, atBehaviour, builds, claims = [], onBuild, onBuildPrompt }) {
   const [busy, setBusy] = useState(false);
   const [draft, setDraft] = useState(null); // { behaviours, built, prompt } while the prompt is being read
@@ -1166,7 +1178,7 @@ function CopyPrompt({ text }) {
   );
 }
 
-export function Details({ node, presence = null, atBehaviour = null, tree, lens, comments = [], editing, builds = null, claims = [], review = null, onNextReview = null, onBuild = null, onBuildPrompt = null, commenting = false, commentControl = null, back = null, proof = NO_PROOF, lit = null, onDirections = () => {}, onPick, onFly, onAdd, onPatch, onDelete, onClose, onCopyLink, onDocFocus, onReopen = null, onMarkForDeletion = null }) {
+export function Details({ node, presence = null, atBehaviour = null, tree, lens, comments = [], editing, builds = null, claims = [], waiting = null, review = null, onNextReview = null, onBuild = null, onBuildPrompt = null, commenting = false, commentControl = null, back = null, proof = NO_PROOF, lit = null, onDirections = () => {}, onPick, onFly, onAdd, onPatch, onDelete, onClose, onCopyLink, onDocFocus, onReopen = null, onMarkForDeletion = null }) {
   const [confirmDelete, setConfirmDelete] = useState(false);
   const docRef = useRef(null);
   const rootRef = useRef(null);
@@ -1310,6 +1322,7 @@ export function Details({ node, presence = null, atBehaviour = null, tree, lens,
       ) : (
         <BuildBar node={node} atBehaviour={atBehaviour} builds={builds} claims={claims} onBuild={onBuild} onBuildPrompt={onBuildPrompt} />
       )}
+      <UnseenBar waiting={waiting} />
       <WasteBar node={node} tree={tree} editing={editing} />
 
       <div className="actions quiet">

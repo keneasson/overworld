@@ -2750,6 +2750,19 @@ button.danger.armed {
 .note-status.done {
   color: #137333;
 }
+/* Nobody has picked it up (#768 QUEUE-03): red, so it can't wait unseen. */
+.note-status.unseen,
+.unseen-bar {
+  color: var(--danger);
+  font-weight: 600;
+}
+.unseen-bar {
+  margin: 8px 0;
+  padding: 8px 10px;
+  border: 1px solid var(--danger);
+  border-radius: 8px;
+  font-size: 13px;
+}
 .note-mention {
   font-weight: 600;
   color: #b06000;
