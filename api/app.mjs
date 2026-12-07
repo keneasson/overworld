@@ -554,25 +554,32 @@ export function createApi({ model, accessKey = '', fetchImpl = fetch, log = cons
 
     // Everything an open page shows, in one request (#13 LIVE-19): when the map moves, a page catches up with one call, not
     // one per part, so a few open pages never crowd the server. Each part answers as its own route would, with the same
-    // rights; `parts` picks some, and `item` adds that item's comments.
+    // rights; `parts` picks some, and `item` adds that item's comments. `have` lists what the page already holds
+    // (part:version, from `versions`), and a part that hasn't moved since is left out and named in `same`: a comment
+    // never resends the whole map.
     [
       'GET',
       /^\/api\/projects\/([\w-]+)\/catch-up$/,
       async ({ params: [pid], headers, query }) => {
+        const have = new Map(String(query.have ?? '').split(',').filter(Boolean).map((h) => h.split(':')));
         const all = { project: '', claims: '/claims', changesets: '/changesets', notes: '/notes', builds: '/builds' };
         const want = query.parts ? String(query.parts).split(',').filter((p) => p in all || p === 'comments') : [...Object.keys(all), 'comments'];
         const item = /^(issue-\d+|node-[\w-]+)$/.test(String(query.item ?? '')) ? query.item : null;
-        const out = {};
+        const out = {}, versions = {}, same = [];
         await Promise.all(
           want
             .filter((part) => part !== 'comments' || item)
             .map(async (part) => {
               const path = `/api/projects/${pid}${part === 'comments' ? `/comments/${item}` : all[part]}`;
               const res = await handle({ method: 'GET', path, headers });
-              out[part] = res.status === 200 ? res.body : { error: res.body?.error ?? 'Failed', status: res.status };
+              if (res.status !== 200) return void (out[part] = { error: res.body?.error ?? 'Failed', status: res.status });
+              const v = createHash('sha1').update(JSON.stringify(res.body)).digest('base64url').slice(0, 12);
+              versions[part] = v;
+              if (have.get(part) === v) same.push(part);
+              else out[part] = res.body;
             }),
         );
-        return out;
+        return { ...out, versions, same };
       },
     ],
 

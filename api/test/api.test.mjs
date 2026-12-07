@@ -738,8 +738,18 @@ test('LIVE-19 an open page catches up with everything it shows in one request, a
     assert.deepEqual(all.body[part], (await call('GET', `/api/projects/${pid}${path}`)).body, `${part} is what its own request gives`);
   assert.ok(all.body.changesets.changesets.some((c) => c.id === cs.id));
   const some = await get({ parts: 'notes,changesets' });
-  assert.deepEqual(Object.keys(some.body).sort(), ['changesets', 'notes'], 'only the parts asked for');
+  assert.deepEqual(Object.keys(some.body.versions).sort(), ['changesets', 'notes'], 'only the parts asked for');
   assert.equal((await get({}, '')).status, 401, 'no key, nothing');
+
+  // What the page holds unchanged isn't sent again; what moved is.
+  const have = Object.entries(all.body.versions).map(([p, v]) => `${p}:${v}`).join(',');
+  const quiet = await get({ item: 'issue-4', have });
+  assert.deepEqual(quiet.body.same.sort(), Object.keys(all.body.versions).sort(), 'nothing moved, nothing resent');
+  assert.equal(quiet.body.project, undefined, 'the map is not sent again');
+  await call('POST', `/api/projects/${pid}/comments`, { itemKey: 'issue-4', anchor: { section: 'Why' }, text: 'Which vault?', author: 'Ana' });
+  const after = await get({ item: 'issue-4', have });
+  assert.ok(after.body.comments.comments.length, 'the new comment comes');
+  assert.equal(after.body.project, undefined, 'and the map, unchanged, does not');
 });
 
 test('ADOPT-08 open questions in a refinement show as badges, and never keep it from adoption', async () => {
