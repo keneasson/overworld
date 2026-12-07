@@ -20,6 +20,7 @@ import { useItemEditing } from './editor/useItemEditing.js';
 import { isMapped } from './editor/items.js';
 import { Drawer, Unlock } from './components/Drawer.jsx';
 import { ConnectAgent } from './components/ConnectAgent.jsx';
+import { ALL_PARTS, holdings, partsFor } from './model/catch-up.js';
 import { Icon } from './components/Icon.jsx';
 import { isNewer } from './model/version.js';
 import { backOf, followLink, linkTarget, repoOf } from './model/links.js';
@@ -724,9 +725,13 @@ export function App() {
     if (!projectId) return undefined;
     const pid = projectId;
     let last, busy = false, stopped = false, again = false, up = false, t = null;
+    // What moved since the last catch-up, by kind, from pushed pulses; a pulse read by polling may hide earlier ones.
+    const kinds = new Set();
+    const held = holdings();
     // A pushed pulse (LIVE-16) needs no read; one arriving while a reload runs is caught up once it ends.
     const beat = async (pushed) => {
       if (stopped) return;
+      if (pushed) kinds.add(pushed.kind ?? '?');
       if (busy) return void (again = again || Boolean(pushed));
       if (!pushed && document.visibilityState !== 'visible') return;
       busy = true;
@@ -736,10 +741,19 @@ export function App() {
         const moved = last !== undefined && v !== last;
         last = v;
         if (!moved || latest.current.projectId !== pid) return;
-        // One request for all of it (LIVE-19): six at once from every open page crowded the server out.
+        // One request (LIVE-19), for only the parts this change could touch, leaving out what the page holds unchanged.
         const { reloadRefinements, notesFrom, loadBuilds, selectedKey } = onPulse.current;
-        const got = await api.catchUp(pid, { item: selectedKey });
+        const parts = pushed ? partsFor([...kinds]) : ALL_PARTS;
+        kinds.clear();
+        let got;
+        try {
+          got = await api.catchUp(pid, { item: selectedKey, parts, have: held.have(selectedKey) });
+        } catch (err) {
+          kinds.add('?'); // missed: the next catch-up asks for everything
+          throw err;
+        }
         if (latest.current.projectId !== pid) return;
+        held.took(got, selectedKey);
         const d = got.project;
         if (d?.nodes) setData((was) => (was && JSON.stringify(was.nodes) === JSON.stringify(d.nodes) ? was : d));
         if (got.claims?.claims) setClaims(got.claims.claims);

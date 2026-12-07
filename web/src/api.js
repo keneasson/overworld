@@ -78,7 +78,8 @@ export const api = {
   importGithub: (body) => request('POST', '/api/import/github', body),
   refreshGithub: (id, body) => request('POST', `/api/projects/${id}/refresh`, body),
   pulse: (pid) => request('GET', `/api/projects/${pid}/pulse`),
-  catchUp: (pid, { item = null, parts = null } = {}) => request('GET', `/api/projects/${pid}/catch-up?${new URLSearchParams({ ...(item ? { item } : {}), ...(parts ? { parts: parts.join(',') } : {}) })}`),
+  catchUp: (pid, { item = null, parts = null, have = '' } = {}) =>
+    request('GET', `/api/projects/${pid}/catch-up?${new URLSearchParams({ ...(item ? { item } : {}), ...(parts ? { parts: parts.join(',') } : {}), ...(have ? { have } : {}) })}`),
   liveTicket: (pid, body) => request('POST', `/api/projects/${pid}/live/ticket`, body),
   listChangesets: (pid) => request('GET', `/api/projects/${pid}/changesets`),
   createChangeset: (pid, body) => request('POST', `/api/projects/${pid}/changesets`, body),
