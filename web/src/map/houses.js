@@ -47,6 +47,7 @@ export function behaviourHouses(tree) {
       // Its proof from the latest report (#21 PROVEN-02), and whether it is done, unproven or broken.
       proof: b.proof,
       done: b.done,
+      fog: Boolean(b.fog),
     }));
     byIssue.set(n.id, houses);
     for (const h of houses) byId.set(h.id, h);
@@ -78,6 +79,42 @@ export function lotsOf(n, houses) {
   const out = { lots, block };
   byNode.set(n, out);
   return out;
+}
+
+/**
+ * How built a house is (#12 SITE-01 to SITE-06), each stage from something that happened, never a guess at progress:
+ * staked (written, not agreed), dug (agreed and ready to build), foundation (claimed), walls (a pull request is open),
+ * merged (the crew packing up, waiting for the deploy), built (deployed: lights on, the crew gone) and stalled (its pull
+ * request closed without merging, or its deploy failed). Commits on a branch would put up the frame, but nothing tells
+ * the map about commits yet, so that stage waits.
+ */
+export const STAGES = ['staked', 'dug', 'foundation', 'walls', 'merged', 'built', 'stalled'];
+// Agreed: what tree.js counts as adopted.
+const AGREED = new Set(['ready', 'in_progress', 'review', 'done']);
+
+/**
+ * The building sites, by house id, from live claims (MCP-04) and the pull request each carries (#14 HANDOFF-11): open,
+ * merged (waiting for its deploy), closed without merging, or a deploy that failed.
+ */
+export function sitesByNode(claims, tree, now = Date.now()) {
+  const byKey = new Map(tree.list.map((n) => [itemKeyOf(n), n]));
+  const out = new Map();
+  for (const c of claims ?? []) {
+    const n = byKey.get(c.item);
+    if (!n || !(Date.parse(c.until) > now) || !c.behaviour) continue;
+    const id = n.issue === n && n.behaviour === c.behaviour ? n.id : n.behaviourRows?.some((b) => b.id === c.behaviour) ? houseId(n, c.behaviour) : null;
+    if (!id) continue;
+    const pr = c.pr ? (c.pr.deploy?.state === 'failed' ? 'failed' : c.pr.state ?? 'open') : null;
+    out.set(id, { pr });
+  }
+  return out;
+}
+
+/** The stage a house stands at: `site` is its entry from sitesByNode, if anyone is building it. */
+export function stageOf(n, site) {
+  if (site) return !site.pr ? 'foundation' : site.pr === 'open' ? 'walls' : site.pr === 'merged' ? 'merged' : 'stalled';
+  if (n.status === 'done') return 'built';
+  return AGREED.has(n.status) && !n.fog && n.definition !== 'vague' ? 'dug' : 'staked';
 }
 
 /** A house shows once its lot is this big on screen (px), fully from the second: a footprint smaller than this can't be read. */
@@ -152,13 +189,14 @@ export function housesAt(grounds, { k, live = {} }) {
       corners = box();
     }
     const coded = (live.agents?.get(n.id) ?? 0) > 0;
-    // The bulldozer works on the lot beside the house, in the corner nearest the street.
+    const stage = stageOf(n, live.sites?.get(n.id) ?? (coded ? { pr: null } : null));
+    // The bulldozer works on the lot beside the house, in the corner nearest the street, while it is being built.
     const spot = [cx + hw + (g.labelR - hw) * 0.45, cy + hh + (g.labelR - hh) * 0.25];
-    const bulldozer = coded ? spot : null;
+    const bulldozer = coded && (stage === 'foundation' || stage === 'walls') ? spot : null;
     const waiting = !coded && (live.waiting?.get(n.id) ?? 0) > 0 ? spot : null;
     // Its proof, once there is a report (PROVEN-02): a mark on the house's corner, and lit when Directions asks (PROVEN-04).
     const proof = n.proof?.measured ? (n.proof.state === 'failing' ? 'failing' : n.proof.proven ? 'passing' : 'untested') : null;
-    out.push({ n, g, alpha: show, corners, area: 4 * hw * hh, bulldozer, waiting, proof, lit: Boolean(live.lit?.has(n.id)), size: Math.max(16, Math.min(28, g.labelR * k * 0.3)) });
+    out.push({ n, g, alpha: show, corners, area: 4 * hw * hh, stage, spot, bulldozer, waiting, proof, lit: Boolean(live.lit?.has(n.id)), size: Math.max(16, Math.min(28, g.labelR * k * 0.3)) });
   }
   return out;
 }

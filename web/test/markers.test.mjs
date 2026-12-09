@@ -11,7 +11,7 @@ import { pathOf } from '../src/model/tree.js';
 import { rectsOverlap } from '../src/map/geometry.js';
 import { placeNames } from '../src/map/names.js';
 import { lotsAt } from '../src/map/lots.js';
-import { HOUSE, claimsByNode, houseId, housesAt, isHouse, openedBy, waitingByNode } from '../src/map/houses.js';
+import { HOUSE, claimsByNode, houseId, housesAt, isHouse, openedBy, sitesByNode, waitingByNode } from '../src/map/houses.js';
 import { LENSES } from '../src/map/lenses.js';
 
 const root = { id: 'root', parentId: null, title: 'Project', kind: 'project', status: 'planned' };
@@ -430,6 +430,32 @@ test('MARK-17 the house of the behaviour being coded has a bulldozer on its lot,
   assert.ok(!polygonContains(four.corners, four.bulldozer), 'beside the house, not on it');
   const later = claimsByNode(claims, scene.tree, Date.parse('2026-11-16T15:00:00Z'));
   assert.equal(housesIn(scene, view, { agents: later }).filter((h) => h.bulldozer).length, 0, 'gone when the claim ends');
+});
+
+test('SITE-01 SITE-02 SITE-03 SITE-04 SITE-06 a house shows how built it is, each stage from what happened to its behaviour', () => {
+  const at = (status, claim) => {
+    const nodes = [root, item('comments', 'root', { kind: 'feature', status, body: behaviours('NOTE', [1, 2]) })];
+    const scene = buildScene(nodes, 'site', null, 'organic');
+    const n = scene.tree.byId.get('comments');
+    const claims = claim ? [{ item: itemKeyOf(n), behaviour: 'NOTE-01', owner: 'a', until: new Date(Date.now() + 3600e3).toISOString(), ...claim }] : [];
+    const live = { agents: claimsByNode(claims, scene.tree), sites: sitesByNode(claims, scene.tree) };
+    const houses = housesIn(scene, onStreet(scene, 'comments'), live);
+    return Object.fromEntries(houses.map((h) => [h.n.behaviour, h]));
+  };
+  assert.equal(at('idea')['NOTE-01'].stage, 'staked', 'written, not agreed: stakes and a string line');
+  assert.equal(at('ready')['NOTE-01'].stage, 'dug', 'agreed and ready to build: a hole in the ground');
+  const claimed = at('in_progress', {});
+  assert.equal(claimed['NOTE-01'].stage, 'foundation', 'claimed: a foundation');
+  assert.ok(claimed['NOTE-01'].bulldozer, 'with the bulldozer on it');
+  assert.equal(claimed['NOTE-02'].stage, 'dug', 'and only on the claimed behaviour');
+  const walls = at('in_progress', { pr: { number: 7, state: 'open' } })['NOTE-01'];
+  assert.ok(walls.stage === 'walls' && walls.bulldozer, 'a pull request open: walls and roof going up, the crew still at work');
+  const merged = at('in_progress', { pr: { number: 7, state: 'merged' } })['NOTE-01'];
+  assert.ok(merged.stage === 'merged' && !merged.bulldozer, 'merged: a finished house, the crew packing up');
+  assert.equal(at('done')['NOTE-01'].stage, 'built', 'deployed, its claim released: the house stands finished, lights on');
+  assert.equal(at('in_progress', { pr: { number: 7, state: 'closed' } })['NOTE-01'].stage, 'stalled', 'closed without merging: the site goes quiet');
+  assert.equal(at('in_progress', { pr: { number: 7, state: 'merged', deploy: { state: 'failed' } } })['NOTE-01'].stage, 'stalled', 'a deploy that failed: stalled too');
+  assert.equal(at('in_progress', { pr: { number: 7, state: 'closed' } })['NOTE-01'].bulldozer, null, 'with its equipment parked');
 });
 
 test('HANDOFF-05 behaviours asked to be built show as waiting for a builder, on their houses and the item, until one claims them', () => {

@@ -267,18 +267,125 @@ function drawTowns(ctx, towns, k, dark, scene) {
 }
 
 /** Houses (MARK-16): light grey building footprints with a slightly darker edge, like buildings on a street map. */
-function drawBuildings(ctx, houses, k, dark) {
+// What each building stage looks like (#12 SITE-01 to SITE-06): earth, concrete, timber, walls, roofs and lit windows.
+const SITE = {
+  light: { earth: '#8a6a4a', rim: '#b89a76', slab: '#cfccc4', timber: '#b88a52', wall: '#e8e7e3', edge: '#a9a59c', roof: '#b9a48c', scaffold: '#8f8a80', window: '#ffd34d', dark: '#6b6f75' },
+  dark: { earth: '#3a2c20', rim: '#5d4a38', slab: '#5a6070', timber: '#8a6a40', wall: '#4a5470', edge: '#7a86a6', roof: '#5d5a6e', scaffold: '#8a90a0', window: '#ffd34d', dark: '#2a2f3a' },
+};
+const path = (ctx, pts) => {
+  ctx.beginPath();
+  pts.forEach(([x, y], i) => (i ? ctx.lineTo(x, y) : ctx.moveTo(x, y)));
+  ctx.closePath();
+};
+const inset = (corners, f) => {
+  const cx = (corners[0][0] + corners[2][0]) / 2, cy = (corners[0][1] + corners[2][1]) / 2;
+  return corners.map(([x, y]) => [cx + (x - cx) * f, cy + (y - cy) * f]);
+};
+
+/**
+ * Each house at its stage: survey stakes and a string line; a hole dug and waiting; a concrete slab; walls under
+ * scaffolding with a crane over them; a finished house with its crew's truck still beside it; the house with its lights
+ * on; or, stalled, a half-built shell gone grey. `t` is seconds, still while motion is reduced (SITE-05).
+ */
+function drawBuildings(ctx, houses, k, dark, t = 0) {
+  const c = dark ? SITE.dark : SITE.light;
   ctx.lineJoin = 'miter';
-  for (const { corners, alpha } of houses) {
+  for (const { corners, alpha, stage = 'built', size, spot } of houses) {
     ctx.globalAlpha = alpha;
-    ctx.beginPath();
-    corners.forEach(([hx, hy], i) => (i ? ctx.lineTo(hx, hy) : ctx.moveTo(hx, hy)));
-    ctx.closePath();
-    ctx.fillStyle = dark ? '#4a5470' : '#e8e7e3';
+    const [x0, y0] = corners[0], [x1, y1] = corners[2];
+    const w = x1 - x0, h = y1 - y0;
+    if (stage === 'staked') {
+      // Stakes at the corners and a string line between them: nothing dug yet (SITE-01).
+      ctx.setLineDash([w * 0.08, w * 0.06]);
+      ctx.strokeStyle = c.timber;
+      ctx.lineWidth = 0.9 / k;
+      path(ctx, corners);
+      ctx.stroke();
+      ctx.setLineDash([]);
+      ctx.fillStyle = c.timber;
+      for (const [x, y] of corners) ctx.fillRect(x - w * 0.03, y - w * 0.03, w * 0.06, w * 0.06);
+      continue;
+    }
+    if (stage === 'dug') {
+      // A hole in the ground, dug and waiting (SITE-02): a dark pit with a lighter rim of turned earth.
+      path(ctx, inset(corners, 1.08));
+      ctx.fillStyle = c.rim;
+      ctx.fill();
+      path(ctx, inset(corners, 0.9));
+      ctx.fillStyle = c.earth;
+      ctx.fill();
+      continue;
+    }
+    if (stage === 'foundation') {
+      // A slab of concrete in its hole, with the bulldozer on the lot (SITE-03).
+      path(ctx, inset(corners, 1.06));
+      ctx.fillStyle = c.rim;
+      ctx.fill();
+      path(ctx, corners);
+      ctx.fillStyle = c.slab;
+      ctx.fill();
+      ctx.strokeStyle = c.edge;
+      ctx.lineWidth = 1 / k;
+      ctx.stroke();
+      continue;
+    }
+    const stalled = stage === 'stalled';
+    // Walls, and a roof ridge down the middle.
+    path(ctx, corners);
+    ctx.fillStyle = stalled ? c.slab : c.wall;
     ctx.fill();
-    ctx.strokeStyle = dark ? '#6c7896' : '#c4c2bc';
+    ctx.strokeStyle = c.edge;
     ctx.lineWidth = 1 / k;
     ctx.stroke();
+    if (!stalled) {
+      ctx.fillStyle = c.roof;
+      ctx.fillRect(x0 + w * 0.08, y0 + h * 0.42, w * 0.84, h * 0.16);
+    }
+    if (stage === 'walls' || stalled) {
+      // Scaffolding round it while the pull request is open (SITE-03); left standing, grey, when the work stopped (SITE-06).
+      ctx.strokeStyle = stalled ? c.dark : c.scaffold;
+      ctx.lineWidth = 0.7 / k;
+      ctx.beginPath();
+      const out = inset(corners, 1.14);
+      for (let i = 0; i <= 6; i++) {
+        const x = out[0][0] + ((out[1][0] - out[0][0]) * i) / 6;
+        ctx.moveTo(x, out[0][1]);
+        ctx.lineTo(x, out[2][1]);
+      }
+      ctx.moveTo(out[0][0], (out[0][1] + out[2][1]) / 2);
+      ctx.lineTo(out[1][0], (out[0][1] + out[2][1]) / 2);
+      ctx.stroke();
+      path(ctx, out);
+      ctx.stroke();
+    }
+    if (stage === 'walls') {
+      // A crane over the site, its jib turning slowly (SITE-05).
+      const [mx, my] = [x1 + w * 0.12, y0 - h * 0.1];
+      const a = Math.sin(t * 0.6) * 0.9 - 0.6, jib = w * 0.95;
+      ctx.strokeStyle = '#e8a200';
+      ctx.lineWidth = 1.6 / k;
+      ctx.beginPath();
+      ctx.moveTo(mx, my);
+      ctx.lineTo(mx + Math.cos(a + Math.PI) * jib, my + Math.sin(a + Math.PI) * jib);
+      ctx.moveTo(mx, my);
+      ctx.lineTo(mx + Math.cos(a) * jib * 0.3, my + Math.sin(a) * jib * 0.3);
+      ctx.stroke();
+      ctx.fillStyle = '#e8a200';
+      ctx.fillRect(mx - w * 0.05, my - w * 0.05, w * 0.1, w * 0.1);
+    }
+    if (stage === 'merged' && spot) {
+      // The crew packing up: their truck still on the lot until the deploy (SITE-03, SITE-04).
+      const r = (size * 0.32) / k;
+      ctx.fillStyle = '#fbbc04';
+      ctx.fillRect(spot[0] - r, spot[1] - r * 0.55, r * 2, r * 1.1);
+      ctx.fillStyle = c.dark;
+      ctx.fillRect(spot[0] + r * 0.35, spot[1] - r * 0.55, r * 0.65, r * 0.6);
+    }
+    if (stage === 'built') {
+      // Lights on: working code (SITE-04).
+      ctx.fillStyle = c.window;
+      for (const fx of [0.22, 0.42, 0.62, 0.8]) for (const fy of [0.22, 0.72]) ctx.fillRect(x0 + w * fx - w * 0.04, y0 + h * fy - h * 0.06, w * 0.08, h * 0.12);
+    }
   }
   ctx.globalAlpha = 1;
   ctx.lineJoin = 'round';
@@ -791,7 +898,7 @@ export function drawMap(ctx, scene, view, opts) {
   const built = new Map(houses.map((h) => [h.n.id, h.alpha]));
   for (const t of towns) t.w *= 1 - (built.get(t.n.id) ?? 0);
   if (towns.length) drawTowns(ctx, towns, k, theme.dark, scene);
-  if (houses.length) drawBuildings(ctx, houses, k, theme.dark);
+  if (houses.length) drawBuildings(ctx, houses, k, theme.dark, reducedMotion ? 0 : time);
   if (fogged.length) drawFog(ctx, fogged, { k, t: time, dark: theme.dark, pathFor });
   // Lightning in the cloud over fog that has sat too long, at every zoom over the part that is stale (FOG-04).
   const storms = lens.storms && !thumbnail ? stormsOnScreen(scene, inView) : [];
@@ -799,7 +906,8 @@ export function drawMap(ctx, scene, view, opts) {
   // Proof marks stand above the fog too: whether a behaviour is proven is a fact, however little else is known.
   if (houses.length) drawProof(ctx, houses, k, theme.dark);
   // Bulldozers stand above the fog: work going on is news, however little is known about the land (MARK-17).
-  for (const h of houses) if (h.bulldozer) drawBulldozer(ctx, h.bulldozer, h.size / k, h.alpha);
+  // It pushes earth back and forth while it works (SITE-05), and parks when motion is reduced.
+  for (const h of houses) if (h.bulldozer) drawBulldozer(ctx, reducedMotion ? h.bulldozer : [h.bulldozer[0] + Math.sin(time * 1.6) * (h.size * 0.25) / k, h.bulldozer[1]], h.size / k, h.alpha);
   for (const h of houses) if (h.waiting) drawWaiting(ctx, h.waiting, h.size / k, h.alpha, theme.dark);
 
   // Directions (#21 PROVEN-04): the issues whose behaviours reach a file are outlined at every zoom, their houses up close.
@@ -1029,7 +1137,7 @@ export function drawMap(ctx, scene, view, opts) {
   }
 
   const focus = placeInView(scene, view, { center: opts.center, T });
-  return { labels, focusId: focus?.id ?? null, drifting: fogged.length > 0 || storms.length > 0 };
+  return { labels, focusId: focus?.id ?? null, drifting: fogged.length > 0 || storms.length > 0 || houses.some((h) => h.bulldozer || h.stage === 'walls') };
 }
 
 /**
