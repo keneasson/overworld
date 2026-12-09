@@ -81,7 +81,7 @@ export function lotsOf(n, houses) {
 }
 
 /** A house shows once its lot is this big on screen (px), fully from the second: a footprint smaller than this can't be read. */
-export const HOUSE = { from: 70, full: 100 };
+export const HOUSE = { from: 56, full: 80 };
 
 /**
  * Live claims (MCP-04) as how many agents are at work, by node id for each item and by house id for each behaviour: claims

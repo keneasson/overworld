@@ -306,7 +306,7 @@ test('MARK-15 PLACE-03 an item whose outline can be read is its own lot, with op
     const eps = 1e-6 * Math.max(scene.world.w, scene.world.h);
     return a.poly.filter(([x, y]) => x >= x0 - eps && x <= x1 + eps && y >= y0 - eps && y <= y1 + eps && onEdge([x, y], b.poly, eps)).length >= 2;
   };
-  let checked = 0;
+  let checked = 0, shared = 0;
   for (const lens of LENSES) {
     for (let k = k0; k < k0 * 40; k *= 1.6) {
       const view = { x: W / 2 - cx * k, y: H / 2 - cy * k, k, width: W, height: H };
@@ -321,10 +321,12 @@ test('MARK-15 PLACE-03 an item whose outline can be read is its own lot, with op
         if (!onScreen.length) continue;
         assert.deepEqual(lots.map((l) => l.n.id).sort(), onScreen.map((c) => c.id).sort(), `${lens.id}: ${n.title}'s items are lots at zoom ${k.toFixed(2)}`);
         assert.ok(street.get(n.id).width > 0 && lots.every((l) => l.edge && l.edge !== l.ground), `${lens.id}: ${n.title}'s lots have edges and streets`);
-        // Lots stand apart, with open ground between them: no two siblings overlap, and none fills its parent edge to edge.
+        // Lots interlock like real land: neighbours may share a border, but no two siblings overlap, and none fills its
+        // parent edge to edge (PLACE-03 as revised, 2026-12-07).
         for (const a of lots) for (const b of lots) {
           if (a.n.id < b.n.id) {
-            assert.ok(!touch(a.n, b.n) && !polygonContains(a.g.poly, b.g.label), `${lens.id}: ${a.n.title} and ${b.n.title} stand apart`);
+            assert.ok(!polygonContains(a.g.poly, b.g.label) && !polygonContains(b.g.poly, a.g.label), `${lens.id}: ${a.n.title} and ${b.n.title} don't overlap`);
+            if (touch(a.n, b.n) || touch(b.n, a.n)) shared++;
             checked++;
           }
         }
@@ -338,6 +340,7 @@ test('MARK-15 PLACE-03 an item whose outline can be read is its own lot, with op
     }
   }
   assert.ok(checked > 20, `neighbouring lots were compared (${checked})`);
+  assert.ok(shared > 0, `and some share a border, with no gap between them (${shared})`);
   // A lot's ground is the lens's colour for it, only lighter or darker: the lens still says what the land means.
   const lens = LENSES.find((l) => l.id === 'progress');
   const k = k0 * 20;
@@ -363,16 +366,18 @@ const street = ({ split = false, big = 2 } = {}) => [
   item('plain', 'root', { kind: 'feature', body: DETAIL }),
   item('big', 'root', { kind: 'feature', body: big ? behaviours('BIG', range(1, big)) : DETAIL }),
 ];
-const viewOn = (scene, id, k) => {
+const viewOn = (scene, id, k, width = 1200, height = 800) => {
   const [x0, y0, x1, y1] = scene.geo.get(id).bbox;
-  return { x: 600 - ((x0 + x1) / 2) * k, y: 400 - ((y0 + y1) / 2) * k, k, width: 1200, height: 800 };
+  return { x: width / 2 - ((x0 + x1) / 2) * k, y: height / 2 - ((y0 + y1) / 2) * k, k, width, height };
 };
 const housesIn = (scene, view, live) => housesAt(lotsAt(scene, view, { lens: LENSES[0], T: thresholds(1200, 800) }).grounds, { k: view.k, live });
 const inside = (poly, pts) => pts.every((p) => polygonContains(poly, p));
-// Close enough to read a block's houses, with all of the block on screen.
+// Close enough to read a block's houses, with all of the block on screen (a big screen, for a long street).
 const onStreet = (scene, id) => {
   const [x0, y0, x1, y1] = scene.geo.get(id).bbox;
-  return viewOn(scene, id, Math.min(1100 / scene.geo.get(id).size, 1100 / (x1 - x0), 760 / (y1 - y0)));
+  const house = Math.min(Infinity, ...scene.kidsOf(scene.tree.byId.get(id)).filter(isHouse).map((h) => scene.geo.get(h.id).size));
+  const k = Math.max(Math.min(1100 / scene.geo.get(id).size, 1100 / (x1 - x0), 760 / (y1 - y0)), Number.isFinite(house) ? (HOUSE.full * 1.25) / house : 0);
+  return viewOn(scene, id, k, Math.max(1200, (x1 - x0) * k + 100), Math.max(800, (y1 - y0) * k + 100));
 };
 
 test('MARK-16 PLACE-03 an issue is a block, and each of its behaviours is a house on its own lot, in ID order, named by its ID; choosing one opens it', () => {
@@ -387,7 +392,7 @@ test('MARK-16 PLACE-03 an issue is a block, and each of its behaviours is a hous
   }
   // Houses stand in ID order, each beside the one before: next-door houses are next in the spec.
   const lots = [...houses].sort((a, b) => a.n.behaviour.localeCompare(b.n.behaviour)).map((h) => h.g);
-  const beside = lots.slice(1).filter((g, i) => Math.hypot(g.label[0] - lots[i].label[0], g.label[1] - lots[i].label[1]) < 2.6 * Math.max(g.size, lots[i].size)).length;
+  const beside = lots.slice(1).filter((g, i) => Math.hypot(g.label[0] - lots[i].label[0], g.label[1] - lots[i].label[1]) < 2.6 * Math.sqrt(Math.max(g.area, lots[i].area))).length;
   assert.ok(beside >= 14, `each house beside the one before (${beside} of 18)`);
   // Every house is named, by its ID at least, and with its words below where its lot has room.
   const named = namesOn(scene, near).filter((l) => l.n.issue?.id === 'comments' && l.named && l.alpha > 0.99);

@@ -20,7 +20,10 @@ const near = (a, b) => 1 - smoothstep(0, Math.max(ROOM, 0.5 * Math.min(a.w, a.h)
  */
 export function placeNames(cands, { selected = null } = {}) {
   const rank = (c) => (c.n === selected ? 0 : c.urgent ? 1 : 2);
-  const order = [...cands].sort((a, b) => rank(a) - rank(b) || b.g.size - a.g.size || (a.n.id < b.n.id ? -1 : 1));
+  // A house's name comes just before its block's: the block is named among its houses, so it is the one that gives way.
+  const byId = new Map(cands.map((c) => [c.n.id, c]));
+  const sizeOf = (c) => (c.g.footprint && byId.has(c.n.parent?.id) ? byId.get(c.n.parent.id).g.size * 1.0001 : c.g.size);
+  const order = [...cands].sort((a, b) => rank(a) - rank(b) || sizeOf(b) - sizeOf(a) || (a.n.id < b.n.id ? -1 : 1));
   const placed = [];
   for (const c of order) {
     let keep = 1;
