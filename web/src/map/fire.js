@@ -15,7 +15,8 @@ const PRIORITY = { critical: 2, high: 1.5, p0: 2, p1: 1.5 };
 /**
  * Every burning or scorched place, by id (a house or an item): `heat` from the open bugs on it, each counting more the
  * longer it has been open and the more urgent it is, and `scorch` (0 to 1) from bugs fixed in the last SCORCH_DAYS.
- * A bug burns the behaviours it names (FIRE-01); a bug that names none burns its own place.
+ * A bug is code that doesn't do what its behaviour says, so it burns only the houses of the behaviours it names (FIRE-01).
+ * One that names none is a hunch, not yet a bug: it doesn't burn until someone says which behaviour it breaks.
  */
 export function firesOf(tree, houses, now = Date.now()) {
   const where = new Map();
@@ -28,7 +29,7 @@ export function firesOf(tree, houses, now = Date.now()) {
   for (const bug of tree.list) {
     if (bug.kind !== 'bug' || bug.status === 'rejected') continue;
     const named = [...new Set(`${bug.title ?? ''}\n${bug.body ?? ''}`.match(BEHAVIOUR_ID) ?? [])].flatMap((id) => where.get(id) ?? []);
-    const targets = named.length ? named : [bug.id];
+    const targets = named;
     const since = Date.parse(bug.updatedAt ?? bug.createdAt ?? '') || now;
     if (bug.status === 'done') {
       const left = 1 - (now - since) / (SCORCH_DAYS * DAY);

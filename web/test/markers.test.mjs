@@ -459,7 +459,7 @@ test('SITE-01 SITE-02 SITE-03 SITE-04 SITE-06 a house shows how built it is, eac
   assert.equal(at('in_progress', { pr: { number: 7, state: 'closed' } })['NOTE-01'].bulldozer, null, 'with its equipment parked');
 });
 
-test('FIRE-01 FIRE-02 FIRE-04 a bug burns over the houses it breaks, hotter with more bugs, and leaves scorched ground once fixed', () => {
+test('FIRE-01 FIRE-02 FIRE-04 a bug burns over the houses whose behaviour it breaks, hotter with more bugs, and leaves scorched ground once fixed', () => {
   const now = Date.parse('2026-12-09T12:00:00Z');
   const bug = (id, extra) => ({ id, parentId: 'notes', title: id, kind: 'bug', status: 'ready', createdAt: '2026-12-08T12:00:00Z', ...extra });
   const scene = (bugs) => {
@@ -471,7 +471,7 @@ test('FIRE-01 FIRE-02 FIRE-04 a bug burns over the houses it breaks, hotter with
   const two = scene([bug('b1', { body: 'Breaks NOTE-03.' }), bug('b2', { title: 'NOTE-03 fails again on mobile' })]);
   assert.ok(burnOf(two.fires.get(two.house('NOTE-03')).heat) > burnOf(one.fires.get(one.house('NOTE-03')).heat), 'two bugs on it burn hotter than one');
   const vague = scene([bug('b1', { body: 'Something is off.' })]);
-  assert.deepEqual([...vague.fires.keys()], ['b1'], 'a bug that names no behaviour burns its own place');
+  assert.equal(vague.fires.size, 0, 'a bug that names no behaviour is a hunch, and burns nothing');
   const fixed = scene([bug('b1', { body: 'Breaks NOTE-03.', status: 'done', updatedAt: '2026-12-08T12:00:00Z' })]);
   const f = fixed.fires.get(fixed.house('NOTE-03'));
   assert.ok(f.heat === 0 && f.scorch > 0.8, 'fixed: the fire is out and the ground is scorched');
