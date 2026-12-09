@@ -10,8 +10,8 @@ import { closedByOpenPrs, lifecycleOf, usesLifecycle } from './lifecycle.mjs';
 import { mapAirports } from './airports.mjs';
 import { wasteFields } from './wasteland.mjs';
 
-const BUG_TITLE =
-  /\b(bug|crash(es|ed)?|broken|breaks|fails?|failing|error|500|leak|regression|cut off|unusable|dead end|wrong|rotted|not (invalidated|enforced|sendable|working)|never (enforced|applied)|silently)\b/i;
+// A bug is code that doesn't do what its behaviour says. Only a person says so (a bug type or label): words like "fails" in a
+// title are often a behaviour about failure (CLOUD-13), so they are never guessed into a bug.
 
 const has = (labels, re) => labels.some((l) => re.test(l));
 
@@ -20,7 +20,6 @@ function kindFor(issue, hasChildren, parentIsRegion) {
   if (type === 'bug' || has(issue.labels, /^(bug|defect|regression)$/i)) return 'bug';
   if (epicness(issue) === 2 || (hasChildren && parentIsRegion)) return 'epic';
   if (hasChildren) return 'feature';
-  if (BUG_TITLE.test(issue.title) && !/^(epic|design|decide)\b/i.test(issue.title)) return 'bug';
   if (type === 'feature' || has(issue.labels, /^(enhancement|feature|user story|story)$/i) || /^\(?feat\b/i.test(issue.title)) return 'story';
   return 'task';
 }
