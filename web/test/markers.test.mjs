@@ -13,6 +13,7 @@ import { placeNames } from '../src/map/names.js';
 import { lotsAt } from '../src/map/lots.js';
 import { HOUSE, claimsByNode, houseId, housesAt, isHouse, openedBy, sitesByNode, waitingByNode } from '../src/map/houses.js';
 import { LENSES } from '../src/map/lenses.js';
+import { burnOf, firesOf, SCORCH_DAYS } from '../src/map/fire.js';
 
 const root = { id: 'root', parentId: null, title: 'Project', kind: 'project', status: 'planned' };
 // Worked out: a behaviour written in Given, When, Then is charted, so it lies under no fog (#44 FOG-05).
@@ -456,6 +457,26 @@ test('SITE-01 SITE-02 SITE-03 SITE-04 SITE-06 a house shows how built it is, eac
   assert.equal(at('in_progress', { pr: { number: 7, state: 'closed' } })['NOTE-01'].stage, 'stalled', 'closed without merging: the site goes quiet');
   assert.equal(at('in_progress', { pr: { number: 7, state: 'merged', deploy: { state: 'failed' } } })['NOTE-01'].stage, 'stalled', 'a deploy that failed: stalled too');
   assert.equal(at('in_progress', { pr: { number: 7, state: 'closed' } })['NOTE-01'].bulldozer, null, 'with its equipment parked');
+});
+
+test('FIRE-01 FIRE-02 FIRE-04 a bug burns over the houses whose behaviour it breaks, hotter with more bugs, and leaves scorched ground once fixed', () => {
+  const now = Date.parse('2026-12-09T12:00:00Z');
+  const bug = (id, extra) => ({ id, parentId: 'notes', title: id, kind: 'bug', status: 'ready', createdAt: '2026-12-08T12:00:00Z', ...extra });
+  const scene = (bugs) => {
+    const s = buildScene([root, item('notes', 'root', { kind: 'feature', body: behaviours('NOTE', [1, 2, 3, 4]) }), ...bugs], 'fire', null, 'organic');
+    return { s, fires: firesOf(s.tree, s.houses, now), house: (b) => houseId(s.tree.byId.get('notes'), b) };
+  };
+  const one = scene([bug('b1', { body: 'Breaks NOTE-03 when the page reloads.' })]);
+  assert.deepEqual([...one.fires.keys()], [one.house('NOTE-03')], 'one broken house of four burns, and its neighbours stand clear');
+  const two = scene([bug('b1', { body: 'Breaks NOTE-03.' }), bug('b2', { title: 'NOTE-03 fails again on mobile' })]);
+  assert.ok(burnOf(two.fires.get(two.house('NOTE-03')).heat) > burnOf(one.fires.get(one.house('NOTE-03')).heat), 'two bugs on it burn hotter than one');
+  const vague = scene([bug('b1', { body: 'Something is off.' })]);
+  assert.equal(vague.fires.size, 0, 'a bug that names no behaviour is a hunch, and burns nothing');
+  const fixed = scene([bug('b1', { body: 'Breaks NOTE-03.', status: 'done', updatedAt: '2026-12-08T12:00:00Z' })]);
+  const f = fixed.fires.get(fixed.house('NOTE-03'));
+  assert.ok(f.heat === 0 && f.scorch > 0.8, 'fixed: the fire is out and the ground is scorched');
+  const old = scene([bug('b1', { body: 'Breaks NOTE-03.', status: 'done', updatedAt: new Date(now - (SCORCH_DAYS + 1) * 86_400_000).toISOString() })]);
+  assert.equal(old.fires.size, 0, 'and it grows back');
 });
 
 test('HANDOFF-05 behaviours asked to be built show as waiting for a builder, on their houses and the item, until one claims them', () => {

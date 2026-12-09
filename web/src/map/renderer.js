@@ -7,6 +7,7 @@
 // to micro (a single task); each kind of place is named over its own zoom range, and outer names fade as their items'
 // items come to be named (MARK-13).
 
+import { burnOf, drawFire, drawSmoke, firesOf } from './fire.js';
 import { hsl, polygonContains } from 'd3';
 import { isInside, pathOf } from '../model/tree.js';
 import { LIGHT_COLORS } from './lenses.js';
@@ -899,6 +900,15 @@ export function drawMap(ctx, scene, view, opts) {
   for (const t of towns) t.w *= 1 - (built.get(t.n.id) ?? 0);
   if (towns.length) drawTowns(ctx, towns, k, theme.dark, scene);
   if (houses.length) drawBuildings(ctx, houses, k, theme.dark, reducedMotion ? 0 : time);
+  // Fire burns over the houses its bugs break, at every zoom, and fixed ground stays scorched a while (#9 FIRE-01, FIRE-04).
+  scene.fires ??= firesOf(tree, scene.houses ?? { byIssue: new Map(), byId: new Map() });
+  const burning = [];
+  if (!thumbnail)
+    for (const [id, f] of scene.fires) {
+      const g = geo.get(id);
+      if (g && inView(g.bbox)) burning.push({ g, burn: burnOf(f.heat), scorch: f.scorch });
+    }
+  if (burning.length) drawFire(ctx, burning, { k, t: reducedMotion ? 0 : time, pathFor });
   if (fogged.length) drawFog(ctx, fogged, { k, t: time, dark: theme.dark, pathFor });
   // Lightning in the cloud over fog that has sat too long, at every zoom over the part that is stale (FOG-04).
   const storms = lens.storms && !thumbnail ? stormsOnScreen(scene, inView) : [];
@@ -961,6 +971,9 @@ export function drawMap(ctx, scene, view, opts) {
 
   ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
   if (thumbnail) return null;
+  // Smoke rises over every fire, the same size at every zoom, so where things are broken shows from the whole world, above
+  // the fog and under the names (FIRE-03, FIRE-05).
+  if (burning.length) drawSmoke(ctx, burning, { t: reducedMotion ? 0 : time, toScreen, dark: theme.dark });
 
   // The stand-in for a node at this zoom: the shallowest ancestor whose children aren't labelled yet
   // (for routes), or whose children aren't drawn yet (for incident dots).
@@ -1137,7 +1150,7 @@ export function drawMap(ctx, scene, view, opts) {
   }
 
   const focus = placeInView(scene, view, { center: opts.center, T });
-  return { labels, focusId: focus?.id ?? null, drifting: fogged.length > 0 || storms.length > 0 || houses.some((h) => h.bulldozer || h.stage === 'walls') };
+  return { labels, focusId: focus?.id ?? null, drifting: fogged.length > 0 || storms.length > 0 || houses.some((h) => h.bulldozer || h.stage === 'walls') || burning.some((b) => b.burn > 0) };
 }
 
 /**
