@@ -25,7 +25,7 @@ import { Icon } from './components/Icon.jsx';
 import { isNewer } from './model/version.js';
 import { backOf, followLink, linkTarget, repoOf } from './model/links.js';
 import { LinkContext } from './components/links-context.js';
-import { claimsByNode, openedBy, waitingByNode } from './map/houses.js';
+import { claimsByNode, openedBy, sitesByNode, waitingByNode } from './map/houses.js';
 import { ErrorBoundary } from './components/ErrorBoundary.jsx';
 import { waitingForReview } from './model/review.js';
 import { afterHandle, fitWidth, isWide, keepMapStill, PANEL_MIN, readWidth, rememberWidth, sheetAfter, wideWidth } from './model/panel.js';
@@ -672,7 +672,9 @@ export function App() {
     const refinements = new Map(review.filter((e) => e.changes > 0).map((e) => [e.node.id, e.changes]));
     const agents = tree ? claimsByNode(claims, tree, clock) : new Map();
     const waiting = tree ? waitingByNode(builds.requests, tree) : new Map();
-    return { refinements, notes, agents, waiting, lit: new Set(lit?.houses ?? []) };
+    // How far each building site has got, from its claim's pull request (#12 SITE-03, SITE-06).
+    const sites = tree ? sitesByNode(claims, tree, clock) : new Map();
+    return { refinements, notes, agents, waiting, sites, lit: new Set(lit?.houses ?? []) };
   }, [review, editing.name, editing.hasRead, tree, comments, openNotes, claims, builds, clock, lit]);
   // Agents propose through MCP while the map is open: look again when an item opens, and now and then.
   const { reloadRefinements } = editing;
