@@ -416,7 +416,9 @@ function labelBlock(ctx, c, { k, theme, W, live }) {
   const size = root ? Math.min(26, Math.max(19, s / 26)) : s >= 330 ? Math.min(17, Math.max(14, s / 26)) : s >= 150 ? 13.5 : s >= 95 ? 12 : 11;
   const font = `${root || s >= 150 ? 700 : 600} ${size}px ${FONT}`;
   // A house's name stays on its own lot (#46 MARK-16): its ID always, its words below as the lot has room for them.
-  const lot = g.footprint ? { w: (g.bbox[2] - g.bbox[0]) * k - 6, h: (g.bbox[3] - g.bbox[1]) * k - 4 } : null;
+  // The square that fits in the widest circle inside the lot: lots are cut from the land, seldom square, and a name kept
+  // inside that circle never reaches the lot next door.
+  const lot = g.footprint ? { w: g.labelR * 1.41 * k - 4, h: g.labelR * 1.41 * k - 2 } : null;
   const maxW = root ? Math.min(420, W * 0.7) : lot ? Math.max(40, lot.w) : Math.max(60, Math.min(s >= 330 ? 260 : 190, g.labelR * k * 1.8));
   const lh = Math.round(size * 1.25);
   const head = 2 * r + (label.title ? 4 : 2);
@@ -752,6 +754,30 @@ export function drawMap(ctx, scene, view, opts) {
     }
   }
 
+  // Rivers run over the land under everything built on it (PLACE-25): wider downstream, faint once a block fills the screen.
+  if (scene.layout.rivers?.length) {
+    ctx.globalAlpha = theme.dark ? 0.55 : 0.85;
+    ctx.strokeStyle = theme.dark ? '#2b4a6e' : '#86b9d6';
+    ctx.lineCap = 'round';
+    const byWidth = new Map();
+    for (const line of scene.layout.rivers) {
+      for (let i = 0; i < line.length - 1; i++) {
+        const [ax, ay, flow] = line[i], [bx, by] = line[i + 1];
+        if (!inView([Math.min(ax, bx), Math.min(ay, by), Math.max(ax, bx), Math.max(ay, by)])) continue;
+        const w = Math.round(Math.min(3, 0.6 + Math.sqrt(flow) * 0.12) * 4) / 4;
+        if (!byWidth.has(w)) byWidth.set(w, new Path2D());
+        const p = byWidth.get(w);
+        p.moveTo(ax, ay);
+        p.lineTo(bx, by);
+      }
+    }
+    for (const [w, p] of byWidth) {
+      // A pixel or two from afar; up close as wide as the water is, in the land's own units.
+      ctx.lineWidth = Math.max(w / k, w * 0.6);
+      ctx.stroke(p);
+    }
+    ctx.globalAlpha = 1;
+  }
   // Country borders on top of the lots inside them.
   ctx.strokeStyle = theme.border;
   for (const { n, g, alpha } of grounds) {
