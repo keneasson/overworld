@@ -603,6 +603,23 @@ test('ADOPT-05 ADOPT-06 a person adopts or declines a refinement one behaviour a
   assert.equal((await decide('adopt', {})).status, 409, 'closed');
 });
 
+test('ADOPT-27 Done makes a person\'s own version the item\'s text at once, and hands it to no agent first', async () => {
+  const { call, model, pid, node, map } = await shopProject();
+  const cs = (await call('POST', `/api/projects/${pid}/changesets`, { scopeId: node(1).id, author: 'Ken' })).body.changeset;
+  const four = node(4).body.replace(/\n\n---\n📍[^\n]*$/, '');
+  const mine = four.replace('Cards need tokens.', 'Cards need tokens, never numbers.');
+  const put = await call('PUT', `/api/projects/${pid}/changesets/${cs.id}/items`, { key: 'issue-4', title: 'Card tokens', markdown: mine });
+  assert.equal(put.body.changeset.items[0].writing, true, 'still being written: only Ken sees it');
+  // Done: the version is adopted as it stands, with no Refine and no agent's look in between.
+  const res = await call('POST', `/api/projects/${pid}/changesets/${cs.id}/items/issue-4/adopt`, { by: 'Ken' });
+  assert.equal(res.status, 200);
+  assert.equal(res.body.changeset.status, 'accepted', 'nothing is left to adopt');
+  assert.match((await map()).find((n) => n.title.startsWith('#4 ')).body, /never numbers/, 'it is the item\'s text for everyone');
+  const queued = await model.queue.list(pid);
+  assert.ok(queued.some((q) => q.kind === 'adoption'), 'agents hear of it as news');
+  assert.ok(!queued.some((q) => q.kind === 'edit'), 'and none is asked to refine it first');
+});
+
 test('ADOPT-05 a person adopts one section of a refinement on its own: the rest stays open, and a section changed since is adopted over the newer words', async () => {
   const { call, pid, node, map } = await shopProject();
   const cs = (await call('POST', `/api/projects/${pid}/changesets`, { scopeId: node(1).id, author: 'Builder (a1)' })).body.changeset;
