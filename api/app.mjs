@@ -367,12 +367,17 @@ export function createApi({ model, accessKey = '', fetchImpl = fetch, log = cons
     await model.nodes.put(pid, [changed]);
     await touchProject(project, nodes.map((n) => (n.id === node.id ? changed : n)));
     const carried = [];
+    // Every open version of the item takes the change too, wherever it holds the same question (ANSWER-01), whatever text it
+    // started from: adopting a version written before an answer must never take the answer out again.
     for (const cs of await model.changesets.list(pid)) {
-      const at = cs.status === 'open' ? cs.items.findIndex((it) => it.key === itemKey && !it.new && same(it.base, before)) : -1;
+      const at = cs.status === 'open' ? cs.items.findIndex((it) => it.key === itemKey && !it.new) : -1;
       if (at < 0) continue;
       const it = cs.items[at];
       const theirs = change(it.after.markdown);
-      cs.items[at] = { ...it, base: after, after: theirs == null ? it.after : { ...it.after, markdown: theirs } };
+      const current = same(it.base, before);
+      if (!current && theirs == null) continue;
+      const base = current ? after : it.base && change(it.base.markdown) != null ? { ...it.base, markdown: change(it.base.markdown) } : it.base;
+      cs.items[at] = { ...it, base, after: theirs == null ? it.after : { ...it.after, markdown: theirs } };
       if (same(cs.items[at].base, cs.items[at].after)) cs.items.splice(at, 1);
       cs.updatedAt = now;
       await model.changesets.put(pid, cs);

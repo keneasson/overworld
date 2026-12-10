@@ -246,14 +246,15 @@ function RefineBox({ cs, item, at, editing, onDone, keys = null }) {
 
 /**
  * Your own version of an item (Ken, 2026-11-28): only you see it while you write, so a big revision never disturbs
- * anyone's view. Revert goes back to where you started, Cancel drops it, and Done shares it with everyone, who can then
- * adopt or refine it as they would anyone's.
+ * anyone's view. Revert goes back to where you started, Cancel drops it, and Done makes it the item's text for everyone at
+ * once (#13 ADOPT-27): you have decided, so nobody, agent or person, has to adopt it after you. A version shared before
+ * Done worked that way still shows here, with Adopt.
  */
 function YourChange({ cs, item, node, editing, sources = [], onClose = () => {} }) {
   const turn = turnOf(cs, item);
   const [reverting, setReverting] = useState(false);
   const writing = turn === 'writing';
-  const words = writing ? 'Your version · only you see it until Done' : 'Shared · anyone can adopt or refine it';
+  const words = writing ? 'Your version · only you see it until Done' : 'Your version · shared, not yet the item’s text';
   const back = [{ label: 'The item as it is', after: editableOf(node) }, ...sources.map((p) => ({ label: `${p.cs.author}'s version`, after: p.item.after }))];
   return (
     <section className={`your-change turn-${turn ?? 'shared'}`} aria-label="Your version">
@@ -278,7 +279,7 @@ function YourChange({ cs, item, node, editing, sources = [], onClose = () => {} 
           {writing ? 'Cancel' : 'Withdraw'}
         </button>
         {writing ? (
-          <button type="button" className="small primary" onClick={async () => (await editing.refine(cs, [item.key])) && onClose()} disabled={editing.busy} title="Share your version with everyone: they can adopt or refine it">
+          <button type="button" className="small primary" onClick={async () => (await editing.done(cs, item.key)) && onClose()} disabled={editing.busy} title="Your version becomes the item's text, for everyone, now">
             <Icon name="check" size={14} /> Done
           </button>
         ) : (

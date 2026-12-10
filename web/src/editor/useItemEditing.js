@@ -100,7 +100,7 @@ export function useItemEditing({ projectId, tree, setComments, onAccepted, onAns
 
   // Adopt or decline one item of someone else's refinement (ADOPT-05). Adopting changes the map and waits for a save.
   // `behaviours` is what was ticked (ADOPT-05); without it, the whole item.
-  async function decide(cs, key, action, reason = '', behaviours) {
+  async function decide(cs, key, action, reason = '', behaviours, said = 'Adopted. Save to send it to GitHub.') {
     setBusy(true);
     try {
       const res = await api.decideChangesetItem(projectId, cs.id, key, action, { by: name, reason, ...(behaviours ? { behaviours } : {}) });
@@ -110,7 +110,7 @@ export function useItemEditing({ projectId, tree, setComments, onAccepted, onAns
       if (res.nodes.length) {
         onAccepted(res.nodes);
         setGeneration((g) => g + 1);
-        toast('Adopted. Save to send it to GitHub.');
+        toast(said);
       } else toast('Withdrawn');
       return true;
     } catch (err) {
@@ -146,6 +146,12 @@ export function useItemEditing({ projectId, tree, setComments, onAccepted, onAns
     }
   }
   const adopt = (cs, key, behaviours) => decide(cs, key, 'adopt', '', behaviours);
+  // Done (#13 ADOPT-27): you have decided, so your version becomes the item's text at once, for everyone. It never waits on an
+  // agent; agents hear of it through their queue like any adoption (QUEUE-01), and Review is how you ask for eyes first (ADOPT-28).
+  async function done(cs, key) {
+    await flush();
+    return decide((await csPromise.current) ?? cs, key, 'adopt', '', undefined, 'Saved: it is the item’s text for everyone. Save to send it to GitHub.');
+  }
   const decline = (cs, key, reason, behaviours) => decide(cs, key, 'decline', reason, behaviours);
 
   const ensureChangeset = useCallback(() => {
@@ -444,5 +450,5 @@ export function useItemEditing({ projectId, tree, setComments, onAccepted, onAns
     storage.set(NAME, v || null);
   };
 
-  return { changeset, others, reloadRefinements, adopt, decline, refine, startFrom, drafts, generation, conflicts, busy, saving, edited, unsaved, onItsWay, name, setName, change, addItem, drop, accept, discard, saveToGithub, comment, promote, dismiss, restore, movePin, projectId, fail, toast, answer, answerPrompt, hasRead, markRead, flush };
+  return { changeset, others, reloadRefinements, adopt, done, decline, refine, startFrom, drafts, generation, conflicts, busy, saving, edited, unsaved, onItsWay, name, setName, change, addItem, drop, accept, discard, saveToGithub, comment, promote, dismiss, restore, movePin, projectId, fail, toast, answer, answerPrompt, hasRead, markRead, flush };
 }
