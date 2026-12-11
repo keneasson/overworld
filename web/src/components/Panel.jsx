@@ -225,7 +225,7 @@ function RefineBox({ cs, item, at, editing, onDone, keys = null }) {
     <div className="refinement-decline">
       <textarea
         aria-label="How should it change?"
-        placeholder={own ? 'Anything reviewers should know? (optional: your edits say the rest)' : `What should change? “Let’s do this instead…”, or “This duplicates #…”. ${cs.author} revises it.`}
+        placeholder={own ? 'Anything to tell the agent? (optional: your edits say the rest)' : `What should change? “Let’s do this instead…”, or “This duplicates #…”. ${cs.author} revises it.`}
         value={said}
         maxLength={2000}
         rows={2}
@@ -237,7 +237,7 @@ function RefineBox({ cs, item, at, editing, onDone, keys = null }) {
           Cancel
         </button>
         <button type="button" className="primary" onClick={send} disabled={editing.busy || (!own && !said.trim())}>
-          {own ? 'Ask for review' : `Send to ${cs.author}`}
+          {own ? 'Refine' : `Send to ${cs.author}`}
         </button>
       </div>
     </div>
@@ -251,47 +251,35 @@ function RefineBox({ cs, item, at, editing, onDone, keys = null }) {
  */
 function YourChange({ cs, item, node, editing, sources = [], onClose = () => {} }) {
   const [reverting, setReverting] = useState(false);
-  const [asking, setAsking] = useState(false);
-  // Your own work ends in Done or Review (Ken, 2026-12-10: "I adopt other people's and agents' work. My own work is done or
-  // please review"). Done makes it the item's text now (ADOPT-27); Review shares it so the team and agents can help and adopt it
-  // (ADOPT-28). Either way you are never asked to adopt your own words, and you can keep editing it.
-  const inReview = Boolean(item.handed) && !item.writing;
+  // Yours is finished with Done, whether or not an older client shared it first (#13 ADOPT-27): you are never asked to adopt
+  // your own words. Other people see the change and may review it or agree to it; that is theirs to do, not yours.
   const back = [{ label: 'The item as it is', after: editableOf(node) }, ...sources.map((p) => ({ label: `${p.cs.author}'s version`, after: p.item.after }))];
   return (
-    <section className={`your-change ${inReview ? 'turn-review' : 'turn-writing'}`} aria-label="Your version">
+    <section className="your-change turn-writing" aria-label="Your version">
       <p className="turn-note" role="status">
-        <Icon name={inReview ? 'comment' : 'edit'} size={16} /> <strong>{inReview ? 'Your version · up for review: others can adopt it or help with it' : 'Your version · only you see it until Done or Review'}</strong>
+        <Icon name="edit" size={16} /> <strong>Your version · only you see it until Done</strong>
       </p>
-      {asking ? (
-        <RefineBox cs={cs} item={item} editing={editing} keys={[item.key]} onDone={() => setAsking(false)} />
-      ) : (
-        <div className="edit-actions">
-          {reverting ? (
-            <span role="menu" className="turn-menu">
-              {back.map((b) => (
-                <button key={b.label} type="button" role="menuitem" onClick={() => (editing.startFrom(item.key, b.after), setReverting(false))} disabled={editing.busy}>
-                  Revert to {b.label.charAt(0).toLowerCase() + b.label.slice(1)}
-                </button>
-              ))}
-            </span>
-          ) : (
-            <button type="button" className="small" onClick={() => setReverting(true)} disabled={editing.busy} title="Start again from the item as it is, or from a proposal">
-              Revert…
-            </button>
-          )}
-          <button type="button" className="small" onClick={async () => (await editing.decline(cs, item.key, 'Withdrawn by its author')) && onClose()} disabled={editing.busy} title="Drop your version: the item stays as it is">
-            Cancel
+      <div className="edit-actions">
+        {reverting ? (
+          <span role="menu" className="turn-menu">
+            {back.map((b) => (
+              <button key={b.label} type="button" role="menuitem" onClick={() => (editing.startFrom(item.key, b.after), setReverting(false))} disabled={editing.busy}>
+                Revert to {b.label.charAt(0).toLowerCase() + b.label.slice(1)}
+              </button>
+            ))}
+          </span>
+        ) : (
+          <button type="button" className="small" onClick={() => setReverting(true)} disabled={editing.busy} title="Start again from the item as it is, or from a proposal">
+            Revert…
           </button>
-          {!inReview && (
-            <button type="button" className="small" onClick={() => setAsking(true)} disabled={editing.busy} title="Not sure yet? Share it so the team and agents can help with it and adopt it">
-              Review
-            </button>
-          )}
-          <button type="button" className="small primary" onClick={async () => (await editing.done(cs, item.key)) && onClose()} disabled={editing.busy} title="Your version becomes the item's text, for everyone, now">
-            <Icon name="check" size={14} /> Done
-          </button>
-        </div>
-      )}
+        )}
+        <button type="button" className="small" onClick={async () => (await editing.decline(cs, item.key, 'Withdrawn by its author')) && onClose()} disabled={editing.busy} title="Drop your version: nobody ever sees it">
+          Cancel
+        </button>
+        <button type="button" className="small primary" onClick={async () => (await editing.done(cs, item.key)) && onClose()} disabled={editing.busy} title="Your version becomes the item's text, for everyone, now">
+          <Icon name="check" size={14} /> Done
+        </button>
+      </div>
     </section>
   );
 }

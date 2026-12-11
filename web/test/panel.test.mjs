@@ -211,7 +211,7 @@ test('ADOPT-05 ADOPT-17 ADOPT-18 a refinement is read in the item itself: each c
   assert.doesNotMatch(doc, /data-change="section:Acceptance"/, "an edit made since isn't the refinement's");
 });
 
-test('ADOPT-21 ADOPT-27 ADOPT-28 a person\'s shared change is there to adopt or refine at once, never waiting on an agent; only their own unfinished version is theirs alone', async () => {
+test('ADOPT-21 ADOPT-27 a person\'s shared change is there to adopt or refine at once, never waiting on an agent; only their own unfinished version is theirs alone', async () => {
   const { Details } = await import('../src/components/Panel.jsx');
   const base = { title: 'Numbers', markdown: 'Part of #1\n\n## Why\n\nIds.\n\n## Behaviours\n\n- ID-01 Given a new behaviour, when saved, then it gets the next number.\n\n## Open questions\n\nNone\n' };
   const after = { title: 'Numbers', markdown: base.markdown.replace('next number.', 'next number. (Question - why not reserve a hash?)') };
@@ -238,16 +238,15 @@ test('ADOPT-21 ADOPT-27 ADOPT-28 a person\'s shared change is there to adopt or 
   const { prelude: p2 } = await prerender(h(Details, { node: t.byId.get('p'), tree: t, lens: LENSES[0], editing: editing({ changeset: { id: 'k1', author: 'Ken', status: 'open', items: [{ key: key(20), base, after, writing: true }] }, drafts: new Map([[key(20), after]]) }), onPick: () => {}, onFly: () => {}, onAdd: () => {}, onPatch: () => {}, onDelete: () => {}, onClose: () => {}, onCopyLink: () => {} }));
   let writing = '';
   for await (const chunk of p2) writing += Buffer.from(chunk).toString();
-  assert.match(writing, /Your version · only you see it until Done or Review/);
-  for (const b of ['Revert…', 'Cancel', 'Review', 'Done']) assert.match(writing, new RegExp(`>(<svg[^]*?</svg> )?${b}<`), b);
+  assert.match(writing, /Your version · only you see it until Done/);
+  for (const b of ['Revert…', 'Cancel', 'Done']) assert.match(writing, new RegExp(`>(<svg[^]*?</svg> )?${b}<`), b);
   assert.match(await show({ writing: true }), /Ken<!-- --> is still writing|Ken is still writing/, 'others see it is still being written');
-  // Your own version up for review (ADOPT-28) still ends in Done, and is never yours to adopt: you adopt others' work (ADOPT-27).
+  // Your own version, even one an older client shared with Refine, ends in Done: you are never asked to adopt your own words (ADOPT-27).
   const { prelude: p3 } = await prerender(h(Details, { node: t.byId.get('p'), tree: t, lens: LENSES[0], editing: editing({ changeset: { id: 'k1', author: 'Ken', status: 'open', items: [{ key: key(20), base, after, handed: { at: new Date().toISOString() } }] }, drafts: new Map([[key(20), after]]) }), onPick: () => {}, onFly: () => {}, onAdd: () => {}, onPatch: () => {}, onDelete: () => {}, onClose: () => {}, onCopyLink: () => {} }));
   let shared = '';
   for await (const chunk of p3) shared += Buffer.from(chunk).toString();
   assert.match(shared, />(<svg[^]*?<\/svg> )?Done</, 'Done');
-  assert.match(shared, /up for review: others can adopt it/, 'it says others can adopt it');
-  assert.doesNotMatch(shared, /> Adopt<|shared, not yet|Withdraw|>Review</, 'no Adopt of your own words, and no second Review');
+  assert.doesNotMatch(shared, /> Adopt<|shared, not yet|Withdraw/, 'no Adopt of your own words');
 });
 
 test('LIVE-17 the others with an item open show by name in its head, each in their own colour, never the page itself', async () => {
