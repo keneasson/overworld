@@ -45,9 +45,32 @@ Conditions:
   HasBoundary: !Not [!Equals [!Ref PermissionsBoundary, '']]
   HasGitHubApp: !And [!Not [!Equals [!Ref GitHubAppId, '']], !Not [!Equals [!Ref GitHubInstallationId, '']]]
   # Previews never sign in: they have no OAuth App of their own, and keep the access key (SHIP-11).
+  # Shared config's key (#688) is production's only: a preview has none, and its config routes answer 503.
+  HasConfKey: !Not [!Condition IsPreview]
   HasSignIn: !And [!Not [!Equals [!Ref SignInGitHubClientId, '']], !Not [!Condition IsPreview]]
 
 Resources:
+  # The key shared config is sealed under (#688 CONF-05). Each save asks it for a data key whose context names the project, the
+  # environment and the entry; the function may only generate and decrypt, never manage the key. Kept if the stack goes.
+  ConfKey:
+    Type: AWS::KMS::Key
+    Condition: HasConfKey
+    DeletionPolicy: Retain
+    UpdateReplacePolicy: Retain
+    Properties:
+      Description: Overworld shared config
+      EnableKeyRotation: true
+      KeyPolicy:
+        Version: '2012-10-17'
+        Statement:
+          # The account's IAM decides who may use it, so the function's own role does, scoped below.
+          - Effect: Allow
+            Principal: { AWS: !Sub 'arn:aws:iam::${AWS::AccountId}:root' }
+            Action: 'kms:*'
+            Resource: '*'
+      Tags:
+        - { Key: app, Value: projectmap }
+
   Table:
     Type: AWS::DynamoDB::Table
     DeletionPolicy: Retain
@@ -113,11 +136,17 @@ Resources:
           SIGN_IN_ALLOWED: !Ref SignInAllowed
           SIGN_IN_BASE_URL: !Ref SignInBaseUrl
           # The live connection (#572 LIVE-16): where pages open it, and where this function sends to it.
+          KMS_KEY_ID: !If [HasConfKey, !GetAtt ConfKey.Arn, '']
           LIVE_URL: !Sub wss://${LiveApi}.execute-api.${AWS::Region}.amazonaws.com/live
           LIVE_ENDPOINT: !Sub https://${LiveApi}.execute-api.${AWS::Region}.amazonaws.com/live
       Policies:
         - DynamoDBCrudPolicy:
             TableName: !Ref Table
+        - Statement:
+            # Shared config's values (#688): a data key per save, and opening it again.
+            - Effect: Allow
+              Action: [kms:GenerateDataKey, kms:Decrypt]
+              Resource: !If [HasConfKey, !GetAtt ConfKey.Arn, !Sub 'arn:aws:kms:${AWS::Region}:${AWS::AccountId}:key/none']
         - SSMParameterReadPolicy:
             ParameterName: !Sub ${AWS::StackName}/github-app/*
         - SSMParameterReadPolicy:
@@ -330,6 +359,9 @@ Resources:
       RetentionInDays: !If [IsPreview, 3, 14]
 
 Outputs:
+  ConfKeyArn:
+    Condition: HasConfKey
+    Value: !GetAtt ConfKey.Arn
   Url:
     Description: Overworld URL
     Value: !GetAtt AppFunctionUrl.FunctionUrl

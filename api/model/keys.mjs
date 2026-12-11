@@ -32,6 +32,7 @@
 //   Coverage  PROJECT#<id>    COVERAGE           the latest coverage report from CI, compressed (#20 COVER-03)
 //   Photo     PROJECT#<id>    IMAGE#<itemKey>#<photoId>  a screenshot in an item's Photos: what it is, not its bytes (#16)
 //   Photo part PROJECT#<id>   IMGPART#<photoId>#<version>#<n>  a piece of a screenshot's bytes, each well inside an item's size limit
+//   Conf entry PROJECT#<id>   CONF#<env>#<name>  a shared config entry: its value only as ciphertext, its version and who changed it (#688 CONF-05)
 //   Counter   PROJECT#<id>    COUNTER#<prefix>   the last behaviour number given in an area, e.g. ADOPT (#13 ADOPT-11)
 //   Pulse     PROJECT#<id>    LIVE#PULSE         moves on with every change people see, so open pages reload (#13 ADOPT-23)
 //   Ticket    TICKET#<sha256>  TICKET            a one-time pass to open a live connection, for a minute (#572 LIVE-16)
@@ -110,6 +111,8 @@ export const keys = {
   connectionsOf: (projectId) => ({ pk: projectPartition(projectId), skBeginsWith: 'CONN#' }),
   pulse: (projectId) => ({ PK: projectPartition(projectId), SK: 'LIVE#PULSE' }),
   counter: (projectId, prefix) => ({ PK: projectPartition(projectId), SK: `COUNTER#${prefix}` }),
+  conf: (projectId, env, name) => ({ PK: projectPartition(projectId), SK: `CONF#${env}#${name}` }),
+  confOf: (projectId, env) => ({ pk: projectPartition(projectId), skBeginsWith: `CONF#${env}#` }),
   coverage: (projectId) => ({ PK: projectPartition(projectId), SK: 'COVERAGE' }),
   clientError: ({ at, id }) => ({ PK: 'ERRORS', SK: `ERROR#${at}#${id}` }),
   clientErrorsSince: (at) => ({ pk: 'ERRORS', skFrom: `ERROR#${at}`, skTo: 'ERROR#~' }),
