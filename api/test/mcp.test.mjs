@@ -1078,7 +1078,7 @@ test('ADOPT-20 an agent\'s proposal that is just the item as it is never takes a
   assert.equal(entry?.after.markdown, kens, "Ken's edit stays as he left it");
 });
 
-test('ADOPT-20 a person\'s own edit goes to an agent when they say Refine, with a prompt and their instruction, and the agent answers it in the same refinement: a thread on the behaviour, then a clean revision marked ready', async () => {
+test('ADOPT-20 ADOPT-28 a person\'s own edit goes to an agent when they say Refine, with a prompt and their instruction, and the agent answers it in the same refinement: a thread on the behaviour, then a clean revision marked ready', async () => {
   const { rest, pid, agent } = await setup();
   const a = await agent('Builder');
   const b = await agent('Reviewer');
@@ -1117,10 +1117,9 @@ test('ADOPT-20 a person\'s own edit goes to an agent when they say Refine, with 
 
   await rest('PUT', `/api/projects/${pid}/changesets/${cs.id}/items`, { key: 'issue-11', title: claims.title, markdown: thinking });
   const again = (await rest('GET', `/api/projects/${pid}/changesets`)).changesets.find((c) => c.id === cs.id).items[0];
-  assert.ok(!again.readyForAdoption && !again.looked && again.writing, 'his next edit is his turn again');
-  assert.ok(!(await a.use('standup')).queue?.some((q) => q.kind === 'edit'), 'still his until he says Refine');
-  await rest('POST', `/api/projects/${pid}/changesets/${cs.id}/items/issue-11/refine`, {});
-  assert.ok((await a.use('standup')).queue?.some((q) => q.kind === 'edit'), 'then it comes back to an agent');
+  // Up for review (ADOPT-28), it stays up for review as he edits it, and an agent is asked to look at his new words.
+  assert.ok(!again.readyForAdoption && !again.looked && !again.writing && again.handed, 'his next edit stays up for review');
+  assert.ok((await a.use('standup')).queue?.some((q) => q.kind === 'edit'), 'and comes back to an agent');
   assert.equal((await a.use('inbox', { item: 'issue-11' })).addressed_to_you.find((n) => n.edit).refinement, cs.id);
 });
 
