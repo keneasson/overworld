@@ -682,14 +682,8 @@ export function createApi({ model, accessKey = '', fetchImpl = fetch, log = cons
         // goes to an agent, through the agents' queue, and waits for one to look again whatever it had marked ready.
         const entry = cs.items.find((it) => it.key === key);
         const agentSays = typeof body?.agent === 'string' && byAgent(body.agent) ? body.agent : null;
-        // A person's edit is theirs while they write it, until Done or Review (ADOPT-27, ADOPT-28). One already up for review stays
-        // up for review as its author keeps editing it: reviewers see the newest words, and nothing is taken back from them.
+        // A person's edit is theirs while they write it: shared as they type, and handed to an agent only when they say Refine.
         if (entry && agentSays) entry.looked = { by: agentSays, at: cs.updatedAt };
-        else if (entry && entry.handed && !byAgent(cs.author) && !cs.report) {
-          delete entry.looked;
-          delete entry.readyForAdoption;
-          await model.queue.add(pid, { id: `edit-${cs.id}-${key}`, kind: 'edit', changeset: cs.id, itemKey: key, at: new Date(clock()).toISOString(), by: cs.author }); // the agents hear of the new words
-        }
         else if (entry && !byAgent(cs.author) && !cs.report) {
           delete entry.looked;
           delete entry.readyForAdoption;

@@ -621,24 +621,6 @@ test('ADOPT-27 Done makes a person\'s own version the item\'s text at once, and 
   assert.ok(!queued.some((q) => q.kind === 'edit'), 'and none is asked to refine it first');
 });
 
-test('ADOPT-28 Review shares a person\'s own version for others to adopt, and it stays up for review as they keep editing it', async () => {
-  const { call, model, pid, node, map } = await shopProject();
-  const cs = (await call('POST', `/api/projects/${pid}/changesets`, { scopeId: node(1).id, author: 'Ken' })).body.changeset;
-  const four = node(4).body.replace(/\n\n---\n📍[^\n]*$/, '');
-  await call('PUT', `/api/projects/${pid}/changesets/${cs.id}/items`, { key: 'issue-4', title: 'Card tokens', markdown: four.replace('Cards need tokens.', 'Cards need tokens, maybe.') });
-  const shared = await call('POST', `/api/projects/${pid}/changesets/${cs.id}/items/issue-4/refine`, { note: 'Is this right?', by: 'Ken' });
-  assert.equal(shared.status, 200);
-  assert.ok(!shared.body.changeset.items[0].writing && shared.body.changeset.items[0].handed, 'up for review, no longer only his');
-  assert.ok((await model.queue.list(pid)).some((q) => q.kind === 'edit'), 'agents are asked to help');
-  assert.doesNotMatch((await map()).find((n) => n.title.startsWith('#4 ')).body, /maybe/, 'not the item\'s text until someone adopts it');
-  // He keeps editing: it stays up for review, with his newest words.
-  const again = await call('PUT', `/api/projects/${pid}/changesets/${cs.id}/items`, { key: 'issue-4', title: 'Card tokens', markdown: four.replace('Cards need tokens.', 'Cards need tokens, never numbers.') });
-  assert.ok(!again.body.changeset.items[0].writing && again.body.changeset.items[0].handed, 'still up for review');
-  // Someone else adopts it.
-  assert.equal((await call('POST', `/api/projects/${pid}/changesets/${cs.id}/items/issue-4/adopt`, { by: 'Sam' })).status, 200);
-  assert.match((await map()).find((n) => n.title.startsWith('#4 ')).body, /never numbers/);
-});
-
 test('ANSWER-01 an answer stays under its question when a version written before it is adopted', async () => {
   const { call, pid, node, map } = await shopProject();
   const four = node(4).body.replace(/\n\n---\n📍[^\n]*$/, '');
