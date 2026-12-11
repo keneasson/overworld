@@ -100,7 +100,7 @@ export function useItemEditing({ projectId, tree, setComments, onAccepted, onAns
 
   // Adopt or decline one item of someone else's refinement (ADOPT-05). Adopting changes the map and waits for a save.
   // `behaviours` is what was ticked (ADOPT-05); without it, the whole item.
-  async function decide(cs, key, action, reason = '', behaviours, said = 'Adopted. Save to send it to GitHub.', undo) {
+  async function decide(cs, key, action, reason = '', behaviours, said = 'Adopted. Save to send it to GitHub.') {
     setBusy(true);
     try {
       const res = await api.decideChangesetItem(projectId, cs.id, key, action, { by: name, reason, ...(behaviours ? { behaviours } : {}) });
@@ -110,7 +110,7 @@ export function useItemEditing({ projectId, tree, setComments, onAccepted, onAns
       if (res.nodes.length) {
         onAccepted(res.nodes);
         setGeneration((g) => g + 1);
-        toast(said, undefined, undo);
+        toast(said);
       } else toast('Withdrawn');
       return true;
     } catch (err) {
@@ -148,20 +148,11 @@ export function useItemEditing({ projectId, tree, setComments, onAccepted, onAns
   const adopt = (cs, key, behaviours) => decide(cs, key, 'adopt', '', behaviours);
   // Done (#13 ADOPT-27): you have decided, so your version becomes the item's text at once, for everyone. It never waits on an
   // agent; agents hear of it through their queue like any adoption (QUEUE-01), and Review is how you ask for eyes first (ADOPT-28).
-  // Done is a convenience, not a verdict (Ken, 2026-12-11): it comes with Undo, like save and cancel. Undo puts back the text the
-  // item had, through Done again, so the history keeps both.
+  // Done (#13 ADOPT-27): you have decided, so your version becomes the item's text at once, for everyone. It never waits on an
+  // agent; agents hear of it through their queue like any adoption (QUEUE-01). Undo sits beside it, like cancel beside save.
   async function done(cs, key) {
     await flush();
-    const now = (await csPromise.current) ?? cs;
-    const before = now.items?.find((it) => it.key === key)?.base;
-    const undo = before ? { label: 'Undo', run: () => undoDone(key, before) } : undefined;
-    return decide(now, key, 'adopt', '', undefined, 'Saved: it is the item’s text for everyone.', undo);
-  }
-  async function undoDone(key, before) {
-    change(key, before);
-    await flush();
-    const cs = await csPromise.current;
-    if (cs) await decide(cs, key, 'adopt', '', undefined, 'Undone: the item is as it was.');
+    return decide((await csPromise.current) ?? cs, key, 'adopt', '', undefined, 'Saved: it is the item’s text for everyone.');
   }
   const decline = (cs, key, reason, behaviours) => decide(cs, key, 'decline', reason, behaviours);
 

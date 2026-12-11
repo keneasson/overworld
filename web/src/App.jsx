@@ -146,11 +146,10 @@ export function App() {
   const pendingFly = useRef(initial.n && !initial.view ? initial.n : null);
   const mobile = useMedia('(max-width: 720px)');
 
-  // A toast may carry one action, such as Done's Undo: it stays long enough to be pressed.
-  const toast = useCallback((text, kind, action) => {
+  const toast = useCallback((text, kind) => {
     const id = Math.random();
-    setToasts((t) => [...t, { id, text, kind, action }]);
-    setTimeout(() => setToasts((t) => t.filter((x) => x.id !== id)), action ? 10000 : 4200);
+    setToasts((t) => [...t, { id, text, kind }]);
+    setTimeout(() => setToasts((t) => t.filter((x) => x.id !== id)), 4200);
   }, []);
 
   const fail = useCallback(

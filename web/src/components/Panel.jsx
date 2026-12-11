@@ -246,7 +246,7 @@ function RefineBox({ cs, item, at, editing, onDone, keys = null }) {
 
 /**
  * Your own version of an item (Ken, 2026-11-28): only you see it while you write, so a big revision never disturbs
- * anyone's view. Revert goes back to where you started, Cancel drops it, and Done makes it the item's text for everyone at
+ * anyone's view. Revert goes back to where you started, Undo drops it (it sits beside Done, like cancel beside save), and Done makes it the item's text for everyone at
  * once (#13 ADOPT-27): you have decided, so nobody, agent or person, has to adopt it after you.
  */
 function YourChange({ cs, item, node, editing, sources = [], onClose = () => {} }) {
@@ -273,8 +273,8 @@ function YourChange({ cs, item, node, editing, sources = [], onClose = () => {} 
             Revert…
           </button>
         )}
-        <button type="button" className="small" onClick={async () => (await editing.decline(cs, item.key, 'Withdrawn by its author')) && onClose()} disabled={editing.busy} title="Drop your version: nobody ever sees it">
-          Cancel
+        <button type="button" className="small" onClick={async () => (await editing.decline(cs, item.key, 'Withdrawn by its author')) && onClose()} disabled={editing.busy} title="Undo your edits: the item stays as it was">
+          Undo
         </button>
         <button type="button" className="small primary" onClick={async () => (await editing.done(cs, item.key)) && onClose()} disabled={editing.busy} title="Your version becomes the item's text, for everyone, now">
           <Icon name="check" size={14} /> Done
