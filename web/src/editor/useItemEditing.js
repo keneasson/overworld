@@ -136,7 +136,7 @@ export function useItemEditing({ projectId, tree, setComments, onAccepted, onAns
       let now = cs;
       for (const key of keys) now = (await api.refineChangesetItem(projectId, cs.id, key, { note, by: name })).changeset;
       if (now.id === mine.current) yours(now);
-      toast(`Shared with everyone${keys.length > 1 ? ` (${keys.length} items)` : ''}: they can adopt or refine it`);
+      toast(`Up for review${keys.length > 1 ? ` (${keys.length} items)` : ''}: the team and agents can help with it and adopt it`);
       return true;
     } catch (err) {
       fail(err);
