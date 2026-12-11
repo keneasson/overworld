@@ -7,7 +7,8 @@
 import { createApi } from './app.mjs';
 import { createModel } from './model/index.mjs';
 import { serveStatic, SECURITY_HEADERS } from './static.mjs';
-import { awsSignIn, awsSync, liveSender } from './aws.mjs';
+import { awsKms, awsSignIn, awsSync, liveSender } from './aws.mjs';
+import { createConf } from './conf.mjs';
 import { createLive } from './live.mjs';
 import { createAuth } from 'free-tier-auth';
 import { cognitoClient } from 'free-tier-auth/aws';
@@ -44,7 +45,8 @@ async function getApp() {
     const aws = awsSync();
     const stores = createStores({ githubApp: aws.enabled ? githubApp(aws.app) : null });
     const sync = aws.enabled ? createSync({ model, stores, schedule: aws.schedule }) : null;
-    const api = createApi({ model, accessKey: process.env.ACCESS_KEY ?? '', sync, stores, webhookSecret: sync && aws.webhookSecret, liveUrl: live && process.env.LIVE_URL, ...lazyAuth(model) });
+    const kms = awsKms();
+    const api = createApi({ model, conf: kms.enabled ? createConf({ model, kms }) : null, accessKey: process.env.ACCESS_KEY ?? '', sync, stores, webhookSecret: sync && aws.webhookSecret, liveUrl: live && process.env.LIVE_URL, ...lazyAuth(model) });
     return { api, sync, aws, live };
   })();
   return ready;

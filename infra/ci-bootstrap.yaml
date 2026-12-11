@@ -101,6 +101,11 @@ Resources:
               - cognito-idp:RevokeToken
               - cognito-idp:DescribeUserPoolClient
             Resource: [!Sub 'arn:aws:cognito-idp:${AWS::Region}:${AWS::AccountId}:userpool/*']
+          # Shared config (#688): the function seals values under the stack's key, which is tagged app=projectmap.
+          - Effect: Allow
+            Action: ['kms:GenerateDataKey', 'kms:Decrypt']
+            Resource: [!Sub 'arn:aws:kms:${AWS::Region}:${AWS::AccountId}:key/*']
+            Condition: { StringEquals: { 'aws:ResourceTag/app': projectmap } }
           # Live documents (#572): the function pushes each edit and caret to the other people with the item open.
           # A WebSocket API's id is random, so this is per account and region.
           - Effect: Allow
@@ -159,6 +164,15 @@ Resources:
               - Effect: Allow
                 Action: ['logs:CreateLogGroup', 'logs:DeleteLogGroup', 'logs:PutRetentionPolicy', 'logs:DeleteRetentionPolicy', 'logs:TagResource', 'logs:UntagResource', 'logs:TagLogGroup', 'logs:ListTagsForResource']
                 Resource: [!Sub 'arn:aws:logs:${AWS::Region}:${AWS::AccountId}:log-group:/aws/lambda/projectmap*']
+              # Shared config's key (#688): CI may make a key only if it is tagged app=projectmap, and manage only keys so tagged. It can't use one to decrypt.
+              - Effect: Allow
+                Action: ['kms:CreateKey', 'kms:TagResource']
+                Resource: '*'
+                Condition: { StringEquals: { 'aws:RequestTag/app': projectmap } }
+              - Effect: Allow
+                Action: ['kms:DescribeKey', 'kms:GetKeyPolicy', 'kms:PutKeyPolicy', 'kms:GetKeyRotationStatus', 'kms:EnableKeyRotation', 'kms:ListResourceTags', 'kms:UntagResource', 'kms:UpdateKeyDescription']
+                Resource: [!Sub 'arn:aws:kms:${AWS::Region}:${AWS::AccountId}:key/*']
+                Condition: { StringEquals: { 'aws:ResourceTag/app': projectmap } }
               - Effect: Allow
                 Action: ['iam:GetRole', 'iam:PassRole', 'iam:DeleteRole', 'iam:DetachRolePolicy', 'iam:DeleteRolePolicy', 'iam:GetRolePolicy', 'iam:TagRole', 'iam:UntagRole', 'iam:ListRoleTags', 'iam:UpdateAssumeRolePolicy']
                 Resource: [!Sub 'arn:aws:iam::${AWS::AccountId}:role/projectmap*']

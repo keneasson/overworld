@@ -19,6 +19,7 @@
 //   claimAll(items, { owner, now })                  -> true if this owner now holds every item (each has `until`), all or none:
 //                                                    nobody held one, its hold ran out, or it was already this owner's
 //   release(key, { owner, until })                   -> true if it was deleted: it was this owner's (and held until `until`)
+//   swap(item, version)                              -> true if the item was written: the row held `version` (0 = no row yet) at that moment, else false and nothing changes
 //   scan()                                           every item; for migrations and backups only
 //
 // `expiresAt` (seconds since 1970) is the table's TTL: DynamoDB deletes such items some time after, so a read still checks it.
@@ -111,6 +112,22 @@ export async function dynamoTable(tableName, { region } = {}) {
     async create(item) {
       try {
         await db.send(new PutCommand({ TableName: tableName, Item: item, ConditionExpression: 'attribute_not_exists(PK)' }));
+        return true;
+      } catch (err) {
+        if (err.name === 'ConditionalCheckFailedException') return false;
+        throw err;
+      }
+    },
+    async swap(item, version) {
+      try {
+        await db.send(
+          new PutCommand({
+            TableName: tableName,
+            Item: item,
+            ConditionExpression: version ? '#v = :v' : 'attribute_not_exists(PK)',
+            ...(version ? { ExpressionAttributeNames: { '#v': 'version' }, ExpressionAttributeValues: { ':v': version } } : {}),
+          }),
+        );
         return true;
       } catch (err) {
         if (err.name === 'ConditionalCheckFailedException') return false;
@@ -282,6 +299,13 @@ export function fileTable(path) {
     async create(item) {
       const all = await load();
       if (all.has(at(item))) return false;
+      all.set(at(item), clone(item));
+      await save();
+      return true;
+    },
+    async swap(item, version) {
+      const all = await load();
+      if ((all.get(at(item))?.version ?? 0) !== version) return false;
       all.set(at(item), clone(item));
       await save();
       return true;
