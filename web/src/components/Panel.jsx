@@ -247,19 +247,17 @@ function RefineBox({ cs, item, at, editing, onDone, keys = null }) {
 /**
  * Your own version of an item (Ken, 2026-11-28): only you see it while you write, so a big revision never disturbs
  * anyone's view. Revert goes back to where you started, Cancel drops it, and Done makes it the item's text for everyone at
- * once (#13 ADOPT-27): you have decided, so nobody, agent or person, has to adopt it after you. A version shared before
- * Done worked that way still shows here, with Adopt.
+ * once (#13 ADOPT-27): you have decided, so nobody, agent or person, has to adopt it after you.
  */
 function YourChange({ cs, item, node, editing, sources = [], onClose = () => {} }) {
-  const turn = turnOf(cs, item);
   const [reverting, setReverting] = useState(false);
-  const writing = turn === 'writing';
-  const words = writing ? 'Your version · only you see it until Done' : 'Your version · shared, not yet the item’s text';
+  // Yours is finished with Done, whether or not an older client shared it first (#13 ADOPT-27): you are never asked to adopt
+  // your own words. Other people see the change and may review it or agree to it; that is theirs to do, not yours.
   const back = [{ label: 'The item as it is', after: editableOf(node) }, ...sources.map((p) => ({ label: `${p.cs.author}'s version`, after: p.item.after }))];
   return (
-    <section className={`your-change turn-${turn ?? 'shared'}`} aria-label="Your version">
+    <section className="your-change turn-writing" aria-label="Your version">
       <p className="turn-note" role="status">
-        <Icon name={writing ? 'edit' : 'check'} size={16} /> <strong>{words}</strong>
+        <Icon name="edit" size={16} /> <strong>Your version · only you see it until Done</strong>
       </p>
       <div className="edit-actions">
         {reverting ? (
@@ -276,17 +274,11 @@ function YourChange({ cs, item, node, editing, sources = [], onClose = () => {} 
           </button>
         )}
         <button type="button" className="small" onClick={async () => (await editing.decline(cs, item.key, 'Withdrawn by its author')) && onClose()} disabled={editing.busy} title="Drop your version: nobody ever sees it">
-          {writing ? 'Cancel' : 'Withdraw'}
+          Cancel
         </button>
-        {writing ? (
-          <button type="button" className="small primary" onClick={async () => (await editing.done(cs, item.key)) && onClose()} disabled={editing.busy} title="Your version becomes the item's text, for everyone, now">
-            <Icon name="check" size={14} /> Done
-          </button>
-        ) : (
-          <button type="button" className="small primary" onClick={() => editing.adopt(cs, item.key)} disabled={editing.busy} title="Adopt it: the item takes it, and waits for a save to reach GitHub">
-            <Icon name="check" size={14} /> Adopt
-          </button>
-        )}
+        <button type="button" className="small primary" onClick={async () => (await editing.done(cs, item.key)) && onClose()} disabled={editing.busy} title="Your version becomes the item's text, for everyone, now">
+          <Icon name="check" size={14} /> Done
+        </button>
       </div>
     </section>
   );
@@ -730,8 +722,8 @@ function NewItemReview({ cs, node, editing }) {
               Refine…
             </button>
           )}
-          <button type="button" className="small primary" onClick={() => editing.adopt(cs, key)} disabled={editing.busy || Boolean(waitsOn)} title="Adopt it: it joins the spec, and waits for a save to reach GitHub">
-            <Icon name="check" size={14} /> Adopt
+          <button type="button" className="small primary" onClick={() => editing.adopt(cs, key)} disabled={editing.busy || Boolean(waitsOn)} title={yours ? 'Done: it joins the spec for everyone, now' : 'Adopt it: it joins the spec, and waits for a save to reach GitHub'}>
+            <Icon name="check" size={14} /> {yours ? 'Done' : 'Adopt'}
           </button>
           <span className="chip-from">From {yours ? 'you' : cs.author}</span>
         </div>
@@ -1248,7 +1240,7 @@ export function Details({ node, presence = null, atBehaviour = null, tree, lens,
   const [active, setActive] = useState(null);
   const [editingText, setEditingText] = useState(null);
   // While you write your own version, the editor is yours; otherwise a proposal is read in the document itself.
-  const inReview = editingText === node.id || (yourEdit && turnOf(editing.changeset, yourEdit) === 'writing') ? null : (proposals.find((p) => p.cs.id === active) ?? proposals[0])?.cs ?? null;
+  const inReview = editingText === node.id || yourEdit ? null : (proposals.find((p) => p.cs.id === active) ?? proposals[0])?.cs ?? null;
   // Comment on (#15 NOTE-10) shows the item's own text, where a comment can be picked anywhere in it; off, the review view comes back.
   const showReview = inReview && !commenting;
   // Refine (Ken, 2026-11-28): run with someone's version in your own editor; they hear that you are.
