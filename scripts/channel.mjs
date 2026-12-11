@@ -1,5 +1,6 @@
 #!/usr/bin/env node
-// A Claude Code channel (#15 NOTE-17): what people address to an agent with @Claude reaches a running Claude Code
+// A Claude Code channel (#15 NOTE-17): what people address to an agent with @Claude, and what they leave in the queue
+// for any agent (answers, edits, comments; QUEUE-01), reaches a running Claude Code
 // session within seconds, as a new turn, without waiting for the agent's next call.
 //
 // Claude Code takes pushed events only from a local stdio MCP server that declares the `claude/channel` capability;
@@ -32,7 +33,27 @@ async function inbox() {
   });
   if (!res.ok) throw new Error(`${res.status} ${(await res.text()).slice(0, 200)}`);
   const reply = await res.json();
-  return reply.result?.structuredContent?.addressed_to_you_now ?? [];
+  const out = reply.result?.structuredContent ?? {};
+  return { now: out.addressed_to_you_now ?? [], queue: out.queue ?? [] };
+}
+
+// The queue (QUEUE-01): answers, edits and comments people left for any agent. Each new entry is pushed once; what was
+// already waiting when the bridge started is pushed as one summary, so a session isn't flooded with old turns.
+const seen = new Set();
+let first = true;
+function queueEvents(queue) {
+  const waiting = queue.filter((q) => q.state === 'waiting' && !seen.has(q.id));
+  waiting.forEach((q) => seen.add(q.id));
+  if (first) {
+    first = false;
+    if (!waiting.length) return [];
+    const items = [...new Set(waiting.map((q) => q.title))];
+    return [{ content: `${waiting.length} things people left are waiting in the queue, on: ${items.join('; ')}. Open each with inbox(item), check context(item) for a proposal already made, and apply what isn't.`, meta: { kind: 'queue', count: String(waiting.length) } }];
+  }
+  return waiting.map((q) => ({
+    content: `${q.by} left ${q.kind === 'answer' ? 'an answer' : `a ${q.kind}`} on ${q.title}. Open it with inbox("${q.item}") and act on it now: refine, propose it into the spec (with answers), then reply.`,
+    meta: { kind: String(q.kind), item: String(q.item), from: String(q.by ?? '') },
+  }));
 }
 
 let polling = null;
@@ -40,10 +61,12 @@ function start() {
   if (polling || !url || !token) return;
   const tick = async () => {
     try {
-      for (const n of await inbox()) {
+      const { now, queue } = await inbox();
+      for (const n of now) {
         const meta = { item: String(n.item), annotation: String(n.annotation), kind: String(n.kind), from: String(n.from) };
         send({ jsonrpc: '2.0', method: 'notifications/claude/channel', params: { content: n.prompt, meta } });
       }
+      for (const e of queueEvents(queue)) send({ jsonrpc: '2.0', method: 'notifications/claude/channel', params: e });
     } catch (err) {
       log('could not reach the server:', err.message);
     }
@@ -68,7 +91,7 @@ lines.on('line', (line) => {
         protocolVersion: msg.params?.protocolVersion ?? '2025-06-18',
         capabilities: { experimental: { 'claude/channel': {} }, tools: {} },
         serverInfo: { name: `${APP_NAME} channel`, version: '0.1.0' },
-        instructions: `Events from this channel are annotations people addressed to you with @Claude in ${APP_NAME}. Each carries the prompt to act on it: act on it at once with the project's MCP tools (refine, propose with annotations, then reply in its thread).`,
+        instructions: `Events from this channel are what people left for agents in ${APP_NAME}: comments addressed to you with @Claude, and answers, edits and comments in the queue. Each says what to do: act on it at once with the project's MCP tools (inbox(item), refine, propose with annotations or answers, then reply in its thread). Never adopt unless a person tells you to.`,
       });
     case 'notifications/initialized':
       return start();
