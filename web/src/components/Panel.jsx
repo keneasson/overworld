@@ -345,10 +345,11 @@ function ChangeHere({ at, label, summary = null, change, before, after, conflict
         (refining ? (
           <RefineBox cs={cs} item={item} at={at} editing={editing} onDone={() => setRefining(false)} />
         ) : (
-          // The chip beside the change (Ken, 2026-11-28): Refine takes it into your own editor, Adopt takes it into the item.
+          // The chip beside the change: Edit takes it into your own editor, Adopt takes it into the item. Reviewing is editing, at any
+          // time (Ken, 2026-12-11): there is no separate review step to ask for.
           <div className="edit-actions change-actions change-chip">
-            <button type="button" className="small" onClick={() => (onRefine ? onRefine() : setRefining(true))} disabled={editing.busy} title={onRefine ? `Take ${cs.author}'s version into your own editor and run with it` : `Say what should change instead: ${cs.author} revises it`}>
-              Refine…
+            <button type="button" className="small" onClick={() => (onRefine ? onRefine() : setRefining(true))} disabled={editing.busy} title={onRefine ? `Edit ${cs.author}'s version in your own editor` : `Say what should change instead: ${cs.author} revises it`}>
+              {onRefine ? 'Edit' : 'Refine…'}
             </button>
             <button type="button" className="small primary" onClick={() => decide('adopt')} disabled={editing.busy} title="Adopt this change: the item takes it, and waits for a save to reach GitHub">
               <Icon name="check" size={14} /> Adopt

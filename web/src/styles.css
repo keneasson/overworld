@@ -1742,6 +1742,15 @@ button.danger.armed {
   box-shadow: var(--shadow);
   max-width: min(90vw, 480px);
 }
+.toast-action {
+  pointer-events: auto;
+  margin-left: 12px;
+  background: none;
+  border: 0;
+  color: #8ab4f8;
+  font-weight: 600;
+  cursor: pointer;
+}
 .toast.error {
   background: #b3261e;
 }
