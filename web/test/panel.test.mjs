@@ -240,12 +240,8 @@ test('ADOPT-21 ADOPT-27 ADOPT-28 a person\'s shared change is there to adopt or 
   let writing = '';
   for await (const chunk of p2) writing += Buffer.from(chunk).toString();
   assert.match(writing, /Your version · only you see it until Done/);
-  for (const b of ['Revert…', 'Cancel', 'Done']) assert.match(writing, new RegExp(`>(<svg[^]*?</svg> )?${b}<`), b);
+  for (const b of ['Revert…', 'Undo', 'Done']) assert.match(writing, new RegExp(`>(<svg[^]*?</svg> )?${b}<`), b);
   assert.doesNotMatch(writing, />Review</, 'no Review: anyone reviews by editing, at any time');
-  // Done comes with Undo, like save and cancel.
-  const { Toasts } = await import('../src/components/Chrome.jsx');
-  const { renderToStaticMarkup } = await import('react-dom/server');
-  assert.match(renderToStaticMarkup(h(Toasts, { toasts: [{ id: 1, text: 'Saved: it is the item’s text for everyone.', action: { label: 'Undo', run: () => {} } }] })), /<button[^>]*class="toast-action"[^>]*>Undo<\/button>/);
   assert.match(await show({ writing: true }), /Ken<!-- --> is still writing|Ken is still writing/, 'others see it is still being written');
   // Your own version, even one an older client shared with Refine, ends in Done: you are never asked to adopt your own words (ADOPT-27).
   const { prelude: p3 } = await prerender(h(Details, { node: t.byId.get('p'), tree: t, lens: LENSES[0], editing: editing({ changeset: { id: 'k1', author: 'Ken', status: 'open', items: [{ key: key(20), base, after, handed: { at: new Date().toISOString() } }] }, drafts: new Map([[key(20), after]]) }), onPick: () => {}, onFly: () => {}, onAdd: () => {}, onPatch: () => {}, onDelete: () => {}, onClose: () => {}, onCopyLink: () => {} }));

@@ -323,11 +323,6 @@ export function Toasts({ toasts }) {
       {toasts.map((t) => (
         <div key={t.id} className={`toast ${t.kind ?? ''}`}>
           {t.text}
-          {t.action && (
-            <button type="button" className="toast-action" onClick={t.action.run}>
-              {t.action.label}
-            </button>
-          )}
         </div>
       ))}
     </div>
