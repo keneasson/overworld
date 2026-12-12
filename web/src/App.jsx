@@ -4,6 +4,7 @@ import { isDismissed, isOpen, threadsOf } from '@shared/annotations.js';
 import { KIND_LABEL } from '@shared/schema.js';
 import { api, AuthError, setAccessKey, storage } from './api.js';
 import { buildScene } from './map/scene.js';
+import { landSource } from './map/land.js';
 import { MapView } from './map/MapView.jsx';
 import { LENS_BY_ID, lensesWith, needsApproval } from './map/lenses.js';
 import { Breadcrumbs, Chips, CommentToggle, escapeDoes, Hint, LayerButton, Legend, MapControls, SearchBar, Toasts } from './components/Chrome.jsx';
@@ -303,12 +304,20 @@ export function App() {
     [projectId, fail],
   );
 
+  // The land is worked out beside the page (MAP-06): while new land is on its way, the map it has stays and answers.
+  const [landCame, setLandCame] = useState(0);
+  const land = useRef(null);
+  land.current ??= landSource(() => setLandCame((n) => n + 1));
+  useEffect(() => () => land.current?.stop(), []);
   const scene = useMemo(() => {
     if (!data) return null;
-    const s = buildScene(data.nodes, data.project.id, sceneRef.current, projection, coverage.report);
+    const src = land.current;
+    const ask = () => ({ nodes: data.nodes, projectId: data.project.id, projection, report: coverage.report });
+    const s = buildScene(data.nodes, data.project.id, sceneRef.current, projection, coverage.report, src.onPage ? {} : { layoutFor: (sig) => src.layoutFor(sig, ask) });
+    if (s?.pending) return sceneRef.current?.projectId === data.project.id ? sceneRef.current : null;
     sceneRef.current = s;
     return s;
-  }, [data, projection, coverage.report]);
+  }, [data, projection, coverage.report, landCame]); // eslint-disable-line react-hooks/exhaustive-deps
   const tree = scene?.tree;
   const offered = LENS_BY_ID[lensId]; // the lens chosen; Review is drawn over what is waiting, below
   const selected = selectedId ? tree?.byId.get(selectedId) : null;
