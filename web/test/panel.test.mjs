@@ -64,7 +64,7 @@ test('ANSWER-01 NOTE-10 while a proposed change is read, the open question keeps
 
 const titleRow = (html) => /<div class="title-row">([\s\S]*?)<\/div>/.exec(html)[1];
 
-test('EDIT-09 EDIT-11 an item open in the panel is edited right there: its text is the document, its properties change in place', async () => {
+test('EDIT-09 EDIT-11 EDIT-26 an item open in the panel is edited right there: its text is the document, its properties change in place', async () => {
   const html = await panel('t');
   const doc = /<div class="doc">([\s\S]*?)<section>/.exec(html)[1];
   assert.match(doc, /<textarea class="issue-doc-title"[^>]*>Follow a link<\/textarea>/, 'the panel holds the editor, open on the item');
@@ -72,6 +72,8 @@ test('EDIT-09 EDIT-11 an item open in the panel is edited right there: its text 
   assert.doesNotMatch(html, />\s*Edit\s*</, 'no separate edit screen to go to');
   for (const name of ['Kind', 'Status', 'Priority']) assert.match(html, new RegExp(`<label for="[^"]+">${name}</label><select`), `${name} is changed where it is`);
   assert.match(html, /More properties/, 'place and the rest, one click away in the same panel');
+  const priority = /<label for="[^"]+">Priority<\/label><select[^>]*>([\s\S]*?)<\/select>/.exec(html)[1];
+  assert.deepEqual([...priority.matchAll(/>([^<]+)<\/option>/g)].map((m) => m[1]), ['None', 'Very low', 'Low', 'Medium', 'High', 'Very high'], 'EDIT-26 priority in words, from very low to very high');
   assert.match(html, /aria-label="Connect to"/, 'links too');
 });
 

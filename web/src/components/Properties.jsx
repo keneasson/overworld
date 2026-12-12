@@ -1,5 +1,5 @@
 import { useEffect, useId, useMemo, useState } from 'react';
-import { DEFINITION, HEALTH, KINDS, KIND_LABEL, LINK_LABEL, LINK_TYPES, PLACE_LABEL, PRIORITIES, STATUSES, STATUS_LABEL, SURFACES, SURFACE_LABEL } from '@shared/schema.js';
+import { DEFINITION, HEALTH, KINDS, KIND_LABEL, LINK_LABEL, LINK_TYPES, PLACE_LABEL, PRIORITIES, PRIORITY_LABEL, STATUSES, STATUS_LABEL, SURFACES, SURFACE_LABEL } from '@shared/schema.js';
 import { isInside } from '../model/tree.js';
 import { guessPlace, guessSurface, resolveSite } from '../map/places.js';
 import { Icon } from './Icon.jsx';
@@ -105,7 +105,7 @@ export function Properties({ node, tree, onPatch }) {
     <div className="props">
       {!isRoot && <Choice label="Kind" value={node.kind} options={KINDS.filter((k) => k !== 'project')} text={(k) => KIND_LABEL[k]} onChange={set('kind')} />}
       <Choice label="Status" value={node.status} options={STATUSES} text={(s) => STATUS_LABEL[s]} onChange={set('status')} />
-      <Choice label="Priority" value={node.priority ?? ''} options={PRIORITIES} text={(p) => p || 'None'} onChange={set('priority')} />
+      <Choice label="Priority" value={node.priority ?? ''} options={PRIORITIES} text={(p) => PRIORITY_LABEL[p] ?? p} onChange={set('priority')} />
       <Text label="Owner" value={node.assignee} onChange={set('assignee')} placeholder="handle" maxLength={80} />
       <button type="button" className="link-btn props-more" aria-expanded={open} onClick={() => setOpen((o) => !o)}>
         {open ? 'Fewer properties' : 'More properties'}

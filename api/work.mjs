@@ -23,7 +23,7 @@ import { openQuestions } from './engine/lifecycle.mjs';
 const NOT_WORK = new Set(['project', 'area', 'epic']);
 const NOT_ITEMS = new Set(['project', 'area', 'behavior']); // places and spec rows: what an issue holds without being a parent
 const FINISHED = new Set(['done', 'rejected']);
-const PRIORITY = { P0: 0, P1: 1, P2: 2, P3: 3 };
+const PRIORITY = { P0: 0, P1: 1, P2: 2, P3: 3, P4: 4 };
 
 /** The item's key on the map: `issue-<n>` for an issue, `node-<id>` for anything made in Overworld. */
 export const keyOf = itemKeyOf;

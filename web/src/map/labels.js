@@ -63,7 +63,7 @@ export function badgesOf(n, live = {}) {
 export const MARKERS = ['fire', 'fog', 'question', 'refine', 'pull', 'agent', 'waiting', 'settled', 'comment'];
 export const MARKER_LABEL = { fire: 'Open bug', fog: 'Fog: behaviour nobody has defined yet', ...BADGE_LABEL };
 const CODE_FIRE_LABEL = 'Code with an open bug';
-const PRIORITY = { P0: 0, P1: 1, P2: 2, P3: 3 };
+const PRIORITY = { P0: 0, P1: 1, P2: 2, P3: 3, P4: 4 };
 const settled = (n) => n.status === 'done' || n.status === 'rejected';
 const isCode = (n) => n.tags?.includes('code');
 
