@@ -22,7 +22,15 @@ const hash = (s) => {
 
 // Smooth value noise, a few octaves, in world coordinates.
 function noise(seed) {
-  const g = (x, y) => hash(`${seed}:${x}:${y}`);
+  // Each lattice corner is hashed once and kept: the same values as hashing it every time, without building a string per
+  // sample, which made laying out the map take seconds on a phone.
+  const memo = new Map();
+  const g = (x, y) => {
+    const k = x * 1048576 + y;
+    let v = memo.get(k);
+    if (v === undefined) memo.set(k, (v = hash(`${seed}:${x}:${y}`)));
+    return v;
+  };
   const sm = (t) => t * t * (3 - 2 * t);
   const one = (x, y) => {
     const xi = Math.floor(x), yi = Math.floor(y), xf = sm(x - xi), yf = sm(y - yi);
