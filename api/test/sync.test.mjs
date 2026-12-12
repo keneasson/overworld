@@ -109,7 +109,7 @@ async function harness(kind, { strict = false, budget } = {}) {
       epic: i.labels.some((l) => l.name === 'epic'),
       guarded: i.body.includes('overworld-new-item'),
       labels: i.labels.map((l) => l.name),
-      priority: i.labels.map((l) => l.name.match(/^p[0-3]\b/i)?.[0].toUpperCase()).find(Boolean) ?? '',
+      priority: i.labels.map((l) => l.name.match(/^p[0-4]\b/i)?.[0].toUpperCase()).find(Boolean) ?? '',
     });
     h = {
       github: { shop, call, deliver },

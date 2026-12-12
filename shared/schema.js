@@ -4,7 +4,9 @@ export const KINDS = ['project', 'area', 'epic', 'feature', 'story', 'task', 'bu
 export const STATUSES = ['idea', 'planned', 'ready', 'needs_decision', 'in_progress', 'review', 'blocked', 'done', 'rejected'];
 export const HEALTH = ['auto', 'on_track', 'at_risk', 'off_track'];
 export const DEFINITION = ['auto', 'clear', 'vague'];
-export const PRIORITIES = ['', 'P0', 'P1', 'P2', 'P3'];
+// Stored as P0 (most urgent) to P4, as GitHub labels have it; shown as words, from Very low to Very high (EDIT-26).
+export const PRIORITIES = ['', 'P4', 'P3', 'P2', 'P1', 'P0'];
+export const PRIORITY_LABEL = { '': 'None', P0: 'Very high', P1: 'High', P2: 'Medium', P3: 'Low', P4: 'Very low' };
 export const LINK_TYPES = ['depends', 'navigates', 'relates'];
 // Roughly where something sits on the website, relative to what it is inside.
 export const PLACES = ['auto', 'top-left', 'top', 'top-right', 'left', 'center', 'right', 'bottom-left', 'bottom', 'bottom-right', 'offscreen'];

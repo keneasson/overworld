@@ -1,7 +1,7 @@
 import { Fragment, Suspense, lazy, useEffect, useMemo, useRef, useState } from 'react';
 import { Marked } from 'marked';
 import DOMPurify from 'dompurify';
-import { CHILD_KIND, KIND_LABEL, LINK_LABEL, STATUS_LABEL } from '@shared/schema.js';
+import { CHILD_KIND, KIND_LABEL, LINK_LABEL, PRIORITY_LABEL, STATUS_LABEL } from '@shared/schema.js';
 import { UNSEEN_REASON } from '@shared/unseen.js';
 import { HEALTH_COLOR, HEALTH_LABEL, pathOf } from '../model/tree.js';
 import { Icon } from './Icon.jsx';
@@ -1287,7 +1287,7 @@ export function Details({ node, presence = null, atBehaviour = null, tree, lens,
       <div className="title-row">
         <KindBadge kind={node.kind} />
         {issue && <span className="issue-number">#{issue.number}</span>}
-        {node.priority && <span className="tag tag-strong">{node.priority}</span>}
+        {node.priority && <span className="tag tag-strong">{PRIORITY_LABEL[node.priority] ?? node.priority} priority</span>}
         {/* Each fact once (EDIT-21): a new item is just new; a leaf's health only says more than its status when it is off track or at risk. */}
         {!node.refinement && (
           <span className="status-text">

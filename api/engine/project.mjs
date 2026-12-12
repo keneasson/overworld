@@ -50,7 +50,7 @@ export const issueNodeId = (number) => `issue-${number}`;
 
 /** An issue's priority, P0 to P3, from its first priority label (p0 to p3, any case, maybe with more after it), or ''. Saving writes it back the same way (SYNC-15). */
 export const priorityFrom = (labels) => {
-  const n = labels.map((l) => l.match(/^p([0-3])\b/i)?.[1]).find(Boolean);
+  const n = labels.map((l) => l.match(/^p([0-4])\b/i)?.[1]).find(Boolean);
   return n ? `P${n}` : '';
 };
 

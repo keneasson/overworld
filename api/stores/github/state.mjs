@@ -7,7 +7,7 @@
 //   reason  why it's closed: 'completed' or 'not_planned' ('' while open)
 //   label   its status label, or null in a repository that doesn't use them (status labels are left alone there)
 //
-// A version's priority ('P0' to 'P3', or '') is a priority label, read the way the mapper reads it, in any
+// A version's priority ('P0' to 'P4', or '') is a priority label, read the way the mapper reads it, in any
 // repository (SYNC-15). Saving sets that one label and drops other priority labels; other labels are left alone.
 
 import { priorityFrom } from '../../engine/project.mjs';
@@ -15,7 +15,7 @@ import { priorityFrom } from '../../engine/project.mjs';
 const STATUS_LABEL = /^status:/i;
 const LABEL_OF = { idea: 'status:draft', needs_decision: 'status:needs-decision', ready: 'status:ready', in_progress: 'status:in-progress' };
 const CLOSED = { done: 'completed', rejected: 'not_planned' };
-const PRIORITY_LABEL = /^p([0-3])\b/i; // as priorityFrom reads it
+const PRIORITY_LABEL = /^p([0-4])\b/i; // as priorityFrom reads it
 const names = (labels = []) => labels.map((l) => (typeof l === 'string' ? l : l.name));
 
 /** Labels carrying `priority` and no other: a priority label already saying it is kept as it is written, else `P<n>` is added. */
