@@ -9,6 +9,7 @@ import { flags } from './access-patterns/flags.mjs';
 import { changesets } from './access-patterns/changesets.mjs';
 import { comments, queue, questions } from './access-patterns/comments.mjs';
 import { errors } from './access-patterns/errors.mjs';
+import { conf } from './access-patterns/conf.mjs';
 import { coverage } from './access-patterns/coverage.mjs';
 import { photos, uploads } from './access-patterns/photos.mjs';
 import { audits, budgets, jobs, leases, links } from './access-patterns/sync.mjs';
@@ -35,7 +36,7 @@ export function modelFor(raw, { onBeat } = {}) {
     jobs: jobs(table), leases: leases(table), budgets: budgets(table), audits: audits(table), links: links(table),
     agents: agents(table), builds: builds(table), claims: claims(table), handoffs: handoffs(table), facts: facts(table), actions: actions(table), requests: requests(table), limits: limits(table),
     findings: findings(table), vectors: vectors(table),
-    coverage: coverage(table),
+    coverage: coverage(table), conf: conf(table),
     photos: photos(table), uploads: uploads(table),
     signIn: signIn(table),
     ids: ids(table),

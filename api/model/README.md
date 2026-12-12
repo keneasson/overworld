@@ -42,6 +42,7 @@ model.
 | Coverage report | `PROJECT#<id>` | `COVERAGE` | | |
 | Photo (a screenshot, #16) | `PROJECT#<id>` | `IMAGE#<itemKey>#<photoId>` | | |
 | Photo part (its bytes) | `PROJECT#<id>` | `IMGPART#<photoId>#<version>#<n>` | | |
+| Config entry (#688), its value only as ciphertext | `PROJECT#<id>` | `CONF#<env>#<name>` | | |
 | Behaviour counter (#13 ADOPT-11) | `PROJECT#<id>` | `COUNTER#<prefix>` | | |
 | Pulse (#13 ADOPT-23) | `PROJECT#<id>` | `LIVE#PULSE` | | |
 | Live ticket (#572 LIVE-16), a minute | `TICKET#<sha256 of the ticket>` | `TICKET` | | |

@@ -7,6 +7,27 @@ const once = (fn) => {
   return () => (p ??= fn().catch((err) => ((p = null), Promise.reject(err))));
 };
 
+// The key shared config's values are sealed under (#688 CONF-05): AWS KMS makes a data key per save and opens it again, only for
+// the context it was made with. Off without KMS_KEY_ID. Nothing here runs while idle.
+export function awsKms(env = process.env) {
+  const KeyId = env.KMS_KEY_ID;
+  const client = once(async () => new (await import('@aws-sdk/client-kms')).KMSClient({}));
+  const context = (c) => ({ project: c.project, environment: c.environment, entry: c.entry });
+  return {
+    enabled: Boolean(KeyId),
+    async generateDataKey(c) {
+      const { KMSClient, GenerateDataKeyCommand } = await import('@aws-sdk/client-kms');
+      const res = await (await client()).send(new GenerateDataKeyCommand({ KeyId, KeySpec: 'AES_256', EncryptionContext: context(c) }));
+      return { plaintext: Buffer.from(res.Plaintext), encrypted: Buffer.from(res.CiphertextBlob) };
+    },
+    async decrypt(encrypted, c) {
+      const { DecryptCommand } = await import('@aws-sdk/client-kms');
+      const res = await (await client()).send(new DecryptCommand({ KeyId, CiphertextBlob: encrypted, EncryptionContext: context(c) }));
+      return Buffer.from(res.Plaintext);
+    },
+  };
+}
+
 export function awsSync(env = process.env) {
   const prefix = env.GITHUB_APP_SSM_PREFIX;
   const parameter = (name) =>

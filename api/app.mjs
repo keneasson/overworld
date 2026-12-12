@@ -51,11 +51,12 @@ const digest = (s) => createHash('sha256').update(String(s)).digest();
  * @param {(projectId: string) => void} [o.onSaved] runs after a save: in AWS the table's stream wakes the worker instead
  * @param {() => number} [o.clock] the time, in milliseconds: agents' claims, limits and standups, and comments' times, run on it
  * @param {number} [o.agentCallsPerMinute] each agent's limit on MCP tool calls
+ * @param {object} [o.conf] shared config (#688): createConf from ./conf.mjs. Without it (no KMS key) the config routes answer 503.
  * @param {object} [o.auth] sign-in with GitHub (#52): a free-tier-auth instance, mounted at /api/auth. With it, people sign in, and
  *   the access key is left for scripts (AUTH-08)
  * @param {(person: object) => boolean} [o.mayEnter] who of those signed in may reach the app, until the store decides it (#56)
  */
-export function createApi({ model, accessKey = '', fetchImpl = fetch, log = console, sync = null, stores = createStores({ fetchImpl }), webhookSecret = null, onSaved = null, clock = Date.now, agentCallsPerMinute, auth = null, mayEnter = () => false, liveUrl = null }) {
+export function createApi({ model, accessKey = '', fetchImpl = fetch, log = console, sync = null, stores = createStores({ fetchImpl }), webhookSecret = null, onSaved = null, clock = Date.now, agentCallsPerMinute, auth = null, mayEnter = () => false, liveUrl = null, conf = null }) {
   const expected = accessKey ? digest(accessKey) : null;
   const agents = createAgents({ model, clock, callsPerMinute: agentCallsPerMinute });
 
@@ -1581,6 +1582,43 @@ export function createApi({ model, accessKey = '', fetchImpl = fetch, log = cons
     // ---- Photos (#16): screenshots of the running app, and comments pinned on them. Whatever a screenshot's source, it is
     // kept, shown, pinned and handed on the same way (SHOT-04); only the words say where it came from. ----
 
+    // Shared config (#688): entries by environment. A value goes in and never comes out: these routes answer with names, versions, fingerprints, who and when.
+    [
+      'GET',
+      /^\/api\/projects\/([\w-]+)\/conf\/([\w-]+)$/,
+      async ({ params: [pid, env] }) => {
+        await loadProjectHead(pid);
+        return { entries: await confOf().list(pid, env) };
+      },
+    ],
+    [
+      'GET',
+      /^\/api\/projects\/([\w-]+)\/conf\/([\w-]+)\/([\w.-]+)$/,
+      async ({ params: [pid, env, name] }) => {
+        await loadProject(pid);
+        const entry = await confOf().meta(pid, env, name);
+        if (!entry) throw new HttpError(404, 'No such entry');
+        return { entry };
+      },
+    ],
+    [
+      'PUT',
+      /^\/api\/projects\/([\w-]+)\/conf\/([\w-]+)\/([\w.-]+)$/,
+      // { value, base?: the version the saver saw, overwrite?: true, by? }. A newer version held is a 409 saying who changed it and when (CONF-07).
+      async ({ params: [pid, env, name], body }) => {
+        await loadProjectHead(pid);
+        return { entry: await confOf().set(pid, env, name, body?.value, { by: body?.by, base: body?.base, overwrite: body?.overwrite === true }) };
+      },
+    ],
+    [
+      'DELETE',
+      /^\/api\/projects\/([\w-]+)\/conf\/([\w-]+)\/([\w.-]+)$/,
+      async ({ params: [pid, env, name] }) => {
+        await loadProjectHead(pid);
+        await confOf().remove(pid, env, name);
+        return { ok: true };
+      },
+    ],
     ['GET', /^\/api\/projects\/([\w-]+)\/photos\/(issue-\d+|node-[\w-]+)$/, async ({ params: [pid, itemKey] }) => ({ photos: await model.photos.list(pid, itemKey) })],
     [
       'GET',
@@ -1727,6 +1765,11 @@ export function createApi({ model, accessKey = '', fetchImpl = fetch, log = cons
     const who = token && !headers['x-projectmap-key'] ? await agents.authenticate(token) : null;
     return Boolean(who && who.projectId === pid);
   }
+
+  const confOf = () => {
+    if (!conf) throw new HttpError(503, 'Shared config is not set up on this Overworld');
+    return conf;
+  };
 
   async function loadProjectHead(pid) {
     const project = await model.projects.get(pid);
