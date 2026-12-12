@@ -82,3 +82,18 @@ test('PLACE-15 the same project always gets the same map, and adding an item lea
   });
   assert.ok(stayed.length >= tree.list.length * 0.85, `most places stay where they stood (${stayed.length} of ${tree.list.length})`);
 });
+
+test('MAP-06 land worked out beside the page is the land the page would have made, and until it comes the page keeps its map', async () => {
+  const { buildScene } = await import('../src/map/scene.js');
+  const { workOut } = await import('../src/map/land.js');
+  const { nodes } = demoProject();
+  const here = buildScene(nodes, 'demo', null, 'site');
+  const waiting = buildScene(nodes, 'demo', null, 'site', null, { layoutFor: () => undefined });
+  assert.deepEqual(waiting, { pending: here.sig }, 'nothing is worked out on the page while the land is on its way');
+  // What the worker hands back has crossed a thread, so it is a copy, as structuredClone makes it.
+  const back = structuredClone(workOut({ sig: here.sig, nodes, projectId: 'demo', projection: 'site', report: null }));
+  assert.equal(back.sig, here.sig);
+  const there = buildScene(nodes, 'demo', null, 'site', null, { layoutFor: (sig) => (sig === back.sig ? back.layout : undefined) });
+  assert.deepEqual([...there.geo.keys()], [...here.geo.keys()]);
+  for (const [id, g] of here.geo) assert.deepEqual(there.geo.get(id).poly, g.poly, 'the same land');
+});
