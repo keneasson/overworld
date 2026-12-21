@@ -137,10 +137,10 @@ test('places an issue where its evidence points, and says why', () => {
 });
 
 test('reads behaviour specs: status, decisions and the issues they cite', () => {
-  const spec = parseSpec(
-    'docs/behavior/contacts.md',
-    '# Behaviour spec: Contacts\n\n> **What this is.** How contact details behave.\n\n## 1. Seeing — `C-SEE`\n\n| ID | Scenario | Status |\n|---|---|---|\n| SEE-01 | Owners see all. | ✅ `privacy.test` |\n| SEE-02 | Ask for a hidden detail. | ⚠️ #259: half-built |\n| SEE-03 | Region rung. | ⏸ Deferred |\n| SEE-04 | Visiting speakers. | 🔷 #259 |\n| SEE-05 | Verified members. | ❌ #12 |\n',
-  );
+  const markdown =
+    '# Behaviour spec: Contacts\n\n> **What this is.** How contact details behave.\n\n## 1. Seeing — `C-SEE`\n\n| ID | Scenario | Status |\n|---|---|---|\n| SEE-01 | Owners see all. | ✅ `privacy.test` |\n| SEE-02 | Ask for a hidden detail. | ⚠️ #259: half-built |\n| SEE-03 | Region rung. | ⏸ Deferred |\n| SEE-04 | Visiting speakers. | 🔷 #259 |\n| SEE-05 | Verified members. | ❌ #12 |\n';
+  const spec = parseSpec('docs/behavior/contacts.md', markdown);
+  assert.deepEqual(parseSpec('docs/behavior/contacts.md', markdown.replace(/\n/g, '\r\n')), spec, 'Windows line endings read the same');
   assert.equal(spec.title, 'Contacts');
   assert.equal(spec.summary, 'How contact details behave.');
   const s = spec.sections[0];

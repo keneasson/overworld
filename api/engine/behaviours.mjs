@@ -38,6 +38,7 @@ function statusOf(text) {
 
 /** Parse one spec file into { title, summary, intro, sections: [{ title, scenarios: [{ id, text, status, definition, issues }] }] }. */
 export function parseSpec(path, text) {
+  text = text.replace(/\r\n?/g, '\n'); // a spec committed with Windows line endings reads the same
   return /\.feature$/i.test(path) ? parseGherkin(path, text) : parseMarkdown(path, text);
 }
 
